@@ -1,0 +1,59 @@
+{
+  "expo": {
+    "name": "Rezark Campus",
+    "slug": "rezark-campus",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "icon": "./assets/images/icon.png",
+    "scheme": "rezarkcampus",
+    "userInterfaceStyle": "automatic",
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "com.rezark.campus",
+      "infoPlist": {
+        "NSPhotoLibraryUsageDescription": "Rezark Campus needs access to your photo library to attach images to service requests.",
+        "NSCameraUsageDescription": "Rezark Campus needs access to your camera to take photos for service requests."
+      }
+    },
+    "android": {
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/images/android-icon-foreground.png",
+        "backgroundColor": "#172554"
+      },
+      "package": "com.rezark.campus",
+      "permissions": [
+        "CAMERA",
+        "READ_EXTERNAL_STORAGE",
+        "WRITE_EXTERNAL_STORAGE"
+      ]
+    },
+    "web": {
+      "bundler": "metro",
+      "output": "static",
+      "favicon": "./assets/images/favicon.png"
+    },
+    "plugins": [
+      "expo-router",
+      "expo-font",
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Rezark Campus needs access to your photo library to attach images to service requests.",
+          "cameraPermission": "Rezark Campus needs access to your camera to take photos for service requests."
+        }
+      ],
+      [
+        "expo-splash-screen",
+        {
+          "image": "./assets/images/splash-icon.png",
+          "imageWidth": 200,
+          "resizeMode": "contain",
+          "backgroundColor": "#172554"
+        }
+      ]
+    ],
+    "experiments": {
+      "typedRoutes": true
+    }
+  }
+}

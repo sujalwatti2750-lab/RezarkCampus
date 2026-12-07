@@ -1,0 +1,42 @@
+{
+  "name": "rezark-campus",
+  "version": "1.0.0",
+  "private": true,
+  "workspaces": [
+    "mobile"
+  ],
+  "overrides": {
+    "react": "19.3.0",
+    "react-dom": "19.3.0",
+    "react-native-gesture-handler": "3.3.0",
+    "react-native-reanimated": "4.7.1",
+    "react-native-screens": "4.30.1",
+    "react-native-worklets": "0.13.0"
+  },
+  "devDependencies": {
+    "react": "19.3.0",
+    "react-dom": "19.3.0",
+    "react-native-gesture-handler": "3.3.0",
+    "react-native-reanimated": "4.7.1",
+    "react-native-screens": "4.30.1",
+    "react-native-worklets": "0.13.0"
+  },
+  "scripts": {
+    "dev": "cd mobile && npx expo start",
+    "build:android": "cd mobile && eas build --platform android",
+    "build:ios": "cd mobile && eas build --platform ios",
+    "build:preview": "cd mobile && eas build --profile preview",
+    "lint": "cd mobile && npx eslint src --ext .ts,.tsx",
+    "typecheck": "cd mobile && npx tsc --noEmit",
+    "db:generate": "cd mobile && node -e \"require('node:fs').mkdirSync('src/types',{recursive:true})\" && npx supabase gen types typescript --local --schema public --output src/types/database.ts",
+    "db:push": "cd mobile && npx supabase db push",
+    "db:reset": "cd mobile && npx supabase db reset",
+    "functions:deploy": "cd mobile && npx supabase functions deploy",
+    "functions:serve": "cd mobile && npx supabase functions serve",
+    "test": "npm --workspace rezark-campus-mobile test"
+  },
+  "engines": {
+    "node": ">=22.13.0"
+  },
+  "packageManager": "npm@11.17.0"
+}
