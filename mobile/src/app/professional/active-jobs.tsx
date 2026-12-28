@@ -4,14 +4,17 @@ import {
   formatTimestamp,
   getProfessionalAssignedRequests,
   transitionRequestStatus,
+  uploadCompletionPhoto,
   type OperationalRequest,
   type RawRequestStatus,
 } from '@/lib/operations';
 import { Ionicons } from '@expo/vector-icons';
+import * as ImagePicker from 'expo-image-picker';
 import { useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
+  Image,
   Modal,
   RefreshControl,
   ScrollView,
@@ -34,6 +37,24 @@ const FILTERS = [
 
 type StatusFilter = (typeof FILTERS)[number];
 
+function extractAfterPhotoMeta(asset: ImagePicker.ImagePickerAsset) {
+  const rawExt =
+    asset.fileName?.split('.').pop()?.toLowerCase() ||
+    asset.uri.split('.').pop()?.split('?')[0].toLowerCase() ||
+    'jpg';
+  const extension = ['jpg', 'jpeg', 'png', 'webp'].includes(rawExt)
+    ? rawExt
+    : 'jpg';
+  const mimeType =
+    asset.mimeType?.toLowerCase() ||
+    (extension === 'png'
+      ? 'image/png'
+      : extension === 'webp'
+        ? 'image/webp'
+        : 'image/jpeg');
+  return { extension, mimeType };
+}
+
 function getStatusStyle(status: RawRequestStatus) {
   switch (status) {
     case 'assigned':
@@ -48,7 +69,7 @@ function getStatusStyle(status: RawRequestStatus) {
         backgroundColor: '#FFF3E5',
         color: '#C47C16',
         icon: 'time-outline' as const,
-        helper: 'Work in progress. Submit for student confirmation when fixed.',
+        helper: 'Attach an after-photo when fixed to submit for confirmation.',
       };
     case 'awaiting_confirmation':
       return {
@@ -86,6 +107,8 @@ export default function ActiveJobsScreen() {
     targetStatus: 'in_progress' | 'awaiting_confirmation';
   } | null>(null);
   const [progressNote, setProgressNote] = useState('');
+  const [afterPhoto, setAfterPhoto] =
+    useState<ImagePicker.ImagePickerAsset | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
   useEffect(() => {
@@ -172,19 +195,85 @@ export default function ActiveJobsScreen() {
   ) => {
     setPendingAction({ job, targetStatus });
     setProgressNote('');
+    setAfterPhoto(null);
   };
 
   const closeActionModal = () => {
     if (submitting) return;
     setPendingAction(null);
     setProgressNote('');
+    setAfterPhoto(null);
+  };
+
+  const handlePickAfterPhoto = async (source: 'camera' | 'library') => {
+    try {
+      const permission =
+        source === 'camera'
+          ? await ImagePicker.requestCameraPermissionsAsync()
+          : await ImagePicker.requestMediaLibraryPermissionsAsync();
+
+      if (!permission.granted) {
+        Alert.alert(
+          'Permission required',
+          'Allow camera or photo access to attach proof of completed work.'
+        );
+        return;
+      }
+
+      const result =
+        source === 'camera'
+          ? await ImagePicker.launchCameraAsync({
+              mediaTypes: ['images'],
+              allowsEditing: true,
+              quality: 0.7,
+              base64: true,
+            })
+          : await ImagePicker.launchImageLibraryAsync({
+              mediaTypes: ['images'],
+              allowsEditing: true,
+              quality: 0.7,
+              base64: true,
+            });
+
+      if (result.canceled || !result.assets.length) return;
+      const asset = result.assets[0];
+      if (!asset.base64) {
+        Alert.alert('Photo error', 'Could not read image data. Try again.');
+        return;
+      }
+      setAfterPhoto(asset);
+    } catch {
+      Alert.alert('Photo error', 'Could not capture completion photo.');
+    }
   };
 
   const confirmTransition = async () => {
     if (!pendingAction) return;
 
+    const requiresPhoto =
+      pendingAction.targetStatus === 'awaiting_confirmation';
+
+    if (requiresPhoto && !afterPhoto?.base64) {
+      Alert.alert(
+        'After-photo required',
+        'Please attach a completion photo before submitting for student confirmation.'
+      );
+      return;
+    }
+
     setSubmitting(true);
     try {
+      if (requiresPhoto && afterPhoto?.base64) {
+        const meta = extractAfterPhotoMeta(afterPhoto);
+        await uploadCompletionPhoto(
+          pendingAction.job.id,
+          pendingAction.job.universityId,
+          afterPhoto.base64,
+          meta.mimeType,
+          meta.extension
+        );
+      }
+
       await transitionRequestStatus(
         pendingAction.job.id,
         pendingAction.targetStatus,
@@ -192,6 +281,7 @@ export default function ActiveJobsScreen() {
       );
       setPendingAction(null);
       setProgressNote('');
+      setAfterPhoto(null);
       await reloadJobs(true);
     } catch (err) {
       Alert.alert(
@@ -202,6 +292,10 @@ export default function ActiveJobsScreen() {
       setSubmitting(false);
     }
   };
+
+  const isCompletionModal =
+    pendingAction?.targetStatus === 'awaiting_confirmation';
+  const canConfirm = !submitting && (!isCompletionModal || Boolean(afterPhoto));
 
   return (
     <>
@@ -420,7 +514,7 @@ export default function ActiveJobsScreen() {
                       }
                     >
                       <Text style={styles.actionButtonText}>
-                        Mark Ready for Confirmation
+                        Attach After-Photo &amp; Mark Ready
                       </Text>
                     </TouchableOpacity>
                   ) : null}
@@ -450,9 +544,9 @@ export default function ActiveJobsScreen() {
         <View style={styles.modalBackdrop}>
           <View style={styles.modalCard}>
             <Text style={styles.modalTitle}>
-              {pendingAction?.targetStatus === 'in_progress'
-                ? 'Start service work'
-                : 'Submit for student confirmation'}
+              {isCompletionModal
+                ? 'Submit for student confirmation'
+                : 'Start service work'}
             </Text>
             <Text style={styles.modalSubtitle}>
               {pendingAction
@@ -460,12 +554,65 @@ export default function ActiveJobsScreen() {
                 : ''}
             </Text>
 
+            {isCompletionModal ? (
+              <View style={styles.proofBlock}>
+                <Text style={styles.proofLabel}>
+                  COMPLETION PROOF PHOTO (REQUIRED) *
+                </Text>
+
+                {afterPhoto ? (
+                  <View style={styles.proofPreviewWrap}>
+                    <Image
+                      source={{ uri: afterPhoto.uri }}
+                      style={styles.proofPreview}
+                      resizeMode="cover"
+                    />
+                    <TouchableOpacity
+                      style={styles.removePhotoBtn}
+                      onPress={() => setAfterPhoto(null)}
+                      disabled={submitting}
+                    >
+                      <Text style={styles.removePhotoText}>Change photo</Text>
+                    </TouchableOpacity>
+                  </View>
+                ) : (
+                  <View style={styles.photoPickerRow}>
+                    <TouchableOpacity
+                      style={styles.photoPickerBtn}
+                      onPress={() => void handlePickAfterPhoto('camera')}
+                      disabled={submitting}
+                    >
+                      <Ionicons
+                        name="camera-outline"
+                        size={18}
+                        color="#216BD0"
+                      />
+                      <Text style={styles.photoPickerText}>Take photo</Text>
+                    </TouchableOpacity>
+
+                    <TouchableOpacity
+                      style={styles.photoPickerBtn}
+                      onPress={() => void handlePickAfterPhoto('library')}
+                      disabled={submitting}
+                    >
+                      <Ionicons
+                        name="image-outline"
+                        size={18}
+                        color="#216BD0"
+                      />
+                      <Text style={styles.photoPickerText}>From gallery</Text>
+                    </TouchableOpacity>
+                  </View>
+                )}
+              </View>
+            ) : null}
+
             <TextInput
               style={styles.noteInput}
               placeholder={
-                pendingAction?.targetStatus === 'in_progress'
-                  ? 'Optional note (e.g., arrived at block, inspecting fault)...'
-                  : 'Describe what was fixed for the student and operator...'
+                isCompletionModal
+                  ? 'Describe what was fixed for the student and operator...'
+                  : 'Optional note (e.g., arrived at block, inspecting fault)...'
               }
               placeholderTextColor="#9AA5B4"
               value={progressNote}
@@ -486,15 +633,17 @@ export default function ActiveJobsScreen() {
               <TouchableOpacity
                 style={[
                   styles.confirmModalButton,
-                  submitting && styles.disabledButton,
+                  !canConfirm && styles.disabledButton,
                 ]}
                 onPress={() => void confirmTransition()}
-                disabled={submitting}
+                disabled={!canConfirm}
               >
                 {submitting ? (
                   <ActivityIndicator color="#FFFFFF" size="small" />
                 ) : (
-                  <Text style={styles.confirmModalText}>Confirm Update</Text>
+                  <Text style={styles.confirmModalText}>
+                    {isCompletionModal ? 'Upload & Submit' : 'Confirm Update'}
+                  </Text>
                 )}
               </TouchableOpacity>
             </View>
@@ -818,13 +967,65 @@ const styles = StyleSheet.create({
     marginTop: 4,
     marginBottom: 14,
   },
+  proofBlock: {
+    marginBottom: 14,
+  },
+  proofLabel: {
+    fontSize: 9,
+    fontWeight: '800',
+    color: '#159B68',
+    letterSpacing: 1,
+    marginBottom: 8,
+  },
+  photoPickerRow: {
+    flexDirection: 'row',
+    gap: 10,
+  },
+  photoPickerBtn: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    paddingVertical: 12,
+    borderRadius: 11,
+    backgroundColor: '#EAF2FF',
+    borderWidth: 1,
+    borderColor: '#CFE1FC',
+  },
+  photoPickerText: {
+    color: '#216BD0',
+    fontSize: 12,
+    fontWeight: '800',
+  },
+  proofPreviewWrap: {
+    borderRadius: 12,
+    overflow: 'hidden',
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+  },
+  proofPreview: {
+    width: '100%',
+    height: 150,
+    backgroundColor: '#E2E8F0',
+  },
+  removePhotoBtn: {
+    paddingVertical: 9,
+    alignItems: 'center',
+    backgroundColor: '#F8FAFC',
+  },
+  removePhotoText: {
+    color: '#D34E4E',
+    fontSize: 11,
+    fontWeight: '800',
+  },
   noteInput: {
     backgroundColor: '#F5F7FB',
     borderWidth: 1,
     borderColor: '#E2E8F0',
     borderRadius: 12,
     padding: 12,
-    minHeight: 85,
+    minHeight: 80,
     textAlignVertical: 'top',
     fontSize: 13,
     color: '#17253C',
@@ -860,6 +1061,6 @@ const styles = StyleSheet.create({
     fontWeight: '800',
   },
   disabledButton: {
-    opacity: 0.6,
+    opacity: 0.45,
   },
 });

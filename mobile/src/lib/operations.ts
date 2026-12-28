@@ -1,3 +1,4 @@
+import { decode } from 'base64-arraybuffer';
 import { supabase } from '@/lib/supabase';
 
 export type RawRequestStatus =
@@ -527,4 +528,66 @@ export async function assignProfessionalToRequest(
   }
 
   return String(data ?? '');
+}
+export async function uploadCompletionPhoto(
+  requestId: string,
+  universityId: string,
+  base64: string,
+  mimeType: string,
+  fileExtension: string
+): Promise<string> {
+  const userId = await getAuthenticatedUserId();
+
+  if (!base64) {
+    throw new Error('Completion photo data is missing.');
+  }
+
+  const normalizedMime = mimeType.toLowerCase();
+  if (!['image/jpeg', 'image/png', 'image/webp'].includes(normalizedMime)) {
+    throw new Error('Only JPEG, PNG, and WebP completion photos are allowed.');
+  }
+
+  const safeExtension = fileExtension.toLowerCase().replace(/[^a-z0-9]/g, '');
+  if (!['jpg', 'jpeg', 'png', 'webp'].includes(safeExtension)) {
+    throw new Error('Unsupported completion photo extension.');
+  }
+
+  const imageBuffer = decode(base64);
+  if (imageBuffer.byteLength > 15 * 1024 * 1024) {
+    throw new Error('Completion photo must be smaller than 15 MB.');
+  }
+
+  const storagePath = `${universityId}/${requestId}/${userId}/completion_${Date.now()}.${safeExtension}`;
+
+  const { error: uploadError } = await supabase.storage
+    .from('request-evidence')
+    .upload(storagePath, imageBuffer, {
+      contentType: normalizedMime,
+      upsert: false,
+    });
+
+  if (uploadError) {
+    throw new Error(`After-photo upload failed: ${uploadError.message}`);
+  }
+
+  const { error: insertError } = await supabase
+    .from('request_attachments')
+    .insert({
+      university_id: universityId,
+      request_id: requestId,
+      uploaded_by: userId,
+      attachment_type: 'completion',
+      storage_path: storagePath,
+      mime_type: normalizedMime,
+      file_size_bytes: imageBuffer.byteLength,
+    });
+
+  if (insertError) {
+    await supabase.storage.from('request-evidence').remove([storagePath]);
+    throw new Error(
+      `Could not save completion photo record: ${insertError.message}`
+    );
+  }
+
+  return storagePath;
 }

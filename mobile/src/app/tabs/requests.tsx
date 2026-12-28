@@ -1,17 +1,24 @@
-
-import { getRequests, ServiceRequest } from '@/lib/requests';
+import {
+  getQueuedRequests,
+  removeQueuedRequest,
+  syncOfflineRequests,
+  type QueuedRequestItem,
+} from '@/lib/offline-queue';
+import { formatShortId } from '@/lib/operations';
+import { getRequests, type ServiceRequest } from '@/lib/requests';
 import { Ionicons } from '@expo/vector-icons';
 import { router, useFocusEffect } from 'expo-router';
 import { useCallback, useState } from 'react';
 import {
-    ActivityIndicator,
-    Alert,
-    ScrollView,
-    StatusBar,
-    StyleSheet,
-    Text,
-    TouchableOpacity,
-    View,
+  ActivityIndicator,
+  Alert,
+  RefreshControl,
+  ScrollView,
+  StatusBar,
+  StyleSheet,
+  Text,
+  TouchableOpacity,
+  View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
@@ -19,7 +26,9 @@ const filters = ['All', 'Active', 'Completed'] as const;
 type Filter = (typeof filters)[number];
 
 function formatDate(date: string) {
-  return new Date(date).toLocaleDateString('en-IN', {
+  const parsed = new Date(date);
+  if (Number.isNaN(parsed.getTime())) return date;
+  return parsed.toLocaleDateString('en-IN', {
     day: '2-digit',
     month: 'short',
     year: 'numeric',
@@ -38,11 +47,8 @@ function getCategoryStyle(service: string) {
   if (value.includes('clean')) {
     return { icon: 'sparkles-outline' as const, bg: '#E5F6EC', color: '#32945B' };
   }
-  if (value.includes('appliance')) {
-    return { icon: 'desktop-outline' as const, bg: '#F0EAFF', color: '#8056C9' };
-  }
-  if (value.includes('carpentry')) {
-    return { icon: 'hammer-outline' as const, bg: '#FFF0E8', color: '#C56D3C' };
+  if (value.includes('wifi') || value.includes('network')) {
+    return { icon: 'wifi-outline' as const, bg: '#F0EAFF', color: '#8056C9' };
   }
 
   return { icon: 'construct-outline' as const, bg: '#EAF2FF', color: '#2878E5' };
@@ -52,12 +58,18 @@ function getStatusStyle(status: ServiceRequest['status']) {
   switch (status) {
     case 'Completed':
       return { bg: '#E7F6ED', color: '#27834C' };
+    case 'Awaiting Confirmation':
+      return { bg: '#F0EAFC', color: '#7754B8' };
     case 'In Progress':
+    case 'Assigned':
       return { bg: '#E7F1FF', color: '#2878D5' };
     case 'Approved':
       return { bg: '#EAF5FF', color: '#2878C7' };
     case 'Under Review':
       return { bg: '#FFF4DF', color: '#B47A1C' };
+    case 'Disputed':
+    case 'Rejected':
+      return { bg: '#FCEAEA', color: '#D34E4E' };
     default:
       return { bg: '#F0F2F5', color: '#68778B' };
   }
@@ -66,35 +78,96 @@ function getStatusStyle(status: ServiceRequest['status']) {
 export default function RequestsScreen() {
   const [selectedFilter, setSelectedFilter] = useState<Filter>('All');
   const [requests, setRequests] = useState<ServiceRequest[]>([]);
+  const [queuedItems, setQueuedItems] = useState<QueuedRequestItem[]>([]);
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  const [syncingQueue, setSyncingQueue] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
 
-  const loadRequests = useCallback(async () => {
+  const fetchAll = useCallback(async (isRefresh = false) => {
+    if (isRefresh) {
+      setRefreshing(true);
+    }
+
     try {
-      const savedRequests = await getRequests();
-      setRequests(savedRequests);
+      const pendingBefore = await getQueuedRequests();
+      if (pendingBefore.length > 0) {
+        await syncOfflineRequests();
+      }
+
+      const [pendingAfter, liveRequests] = await Promise.all([
+        getQueuedRequests(),
+        getRequests(),
+      ]);
+
+      setQueuedItems(pendingAfter);
+      setRequests(liveRequests);
+      setLoadError(null);
     } catch (error) {
-      const message =
+      const pending = await getQueuedRequests();
+      setQueuedItems(pending);
+      setLoadError(
         error instanceof Error
           ? error.message
-          : typeof error === 'string'
-            ? error
-            : JSON.stringify(error);
-
-      console.error('REQUESTS DEBUG ERROR:', message, error);
-      Alert.alert('Requests Error', message || 'An unknown error occurred.');
+          : 'Unable to refresh live requests.'
+      );
     } finally {
       setLoading(false);
+      setRefreshing(false);
     }
   }, []);
 
   useFocusEffect(
     useCallback(() => {
-      loadRequests();
-    }, [loadRequests])
+      void fetchAll(false);
+    }, [fetchAll])
   );
 
+  const handleManualSync = async () => {
+    if (syncingQueue) return;
+    setSyncingQueue(true);
+    try {
+      const summary = await syncOfflineRequests();
+      await fetchAll(false);
+      if (summary.syncedCount > 0) {
+        Alert.alert(
+          'Offline requests synced',
+          `${summary.syncedCount} queued request(s) uploaded successfully.`
+        );
+      } else if (summary.remainingCount > 0) {
+        Alert.alert(
+          'Still waiting for connection',
+          'Could not reach campus servers yet. Your drafts remain safely saved.'
+        );
+      }
+    } finally {
+      setSyncingQueue(false);
+    }
+  };
+
+  const handleDiscardQueued = (item: QueuedRequestItem) => {
+    Alert.alert(
+      'Discard offline draft?',
+      `Remove "${item.title}" from the offline outbox?`,
+      [
+        { text: 'Keep', style: 'cancel' },
+        {
+          text: 'Discard',
+          style: 'destructive',
+          onPress: () => {
+            void (async () => {
+              await removeQueuedRequest(item.clientRequestId);
+              setQueuedItems(await getQueuedRequests());
+            })();
+          },
+        },
+      ]
+    );
+  };
+
   const activeRequests = requests.filter(
-    (request) => request.status !== 'Completed'
+    (request) =>
+      !['Completed', 'Rejected', 'Cancelled'].includes(request.status)
   );
 
   const completedRequests = requests.filter(
@@ -102,16 +175,14 @@ export default function RequestsScreen() {
   );
 
   const filteredRequests = requests.filter((request) => {
-    if (selectedFilter === 'Active') return request.status !== 'Completed';
+    if (selectedFilter === 'Active') {
+      return !['Completed', 'Rejected', 'Cancelled'].includes(request.status);
+    }
     if (selectedFilter === 'Completed') return request.status === 'Completed';
     return true;
   });
 
-  const openExplore = () => router.push('/tabs/explore');
-  const openCreateRequest = () => {
-  console.log('CREATE REQUEST BUTTON PRESSED');
-  router.navigate('/tabs/create-request');
-};
+  const openCreateRequest = () => router.navigate('/tabs/create-request');
   const openRequest = (requestId: string) => {
     router.push({
       pathname: '/tabs/request-details',
@@ -126,13 +197,20 @@ export default function RequestsScreen() {
       <ScrollView
         showsVerticalScrollIndicator={false}
         contentContainerStyle={styles.container}
+        refreshControl={
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={() => void fetchAll(true)}
+            tintColor="#2878E5"
+          />
+        }
       >
         <View style={styles.header}>
           <View>
             <Text style={styles.eyebrow}>CAMPUS SERVICES</Text>
             <Text style={styles.heading}>My requests</Text>
             <Text style={styles.subtitle}>
-              Keep track of your service requests.
+              Track live requests and offline drafts.
             </Text>
           </View>
 
@@ -144,6 +222,55 @@ export default function RequestsScreen() {
             <Ionicons name="add" size={25} color="#FFFFFF" />
           </TouchableOpacity>
         </View>
+
+        {queuedItems.length > 0 ? (
+          <View style={styles.offlineBox}>
+            <View style={styles.offlineHeader}>
+              <View style={styles.offlineTitleRow}>
+                <Ionicons
+                  name="cloud-offline-outline"
+                  size={18}
+                  color="#B45309"
+                />
+                <Text style={styles.offlineTitle}>
+                  Pending offline sync ({queuedItems.length})
+                </Text>
+              </View>
+
+              <TouchableOpacity
+                style={styles.syncNowBtn}
+                onPress={() => void handleManualSync()}
+                disabled={syncingQueue}
+              >
+                {syncingQueue ? (
+                  <ActivityIndicator size="small" color="#FFFFFF" />
+                ) : (
+                  <Text style={styles.syncNowText}>Sync now</Text>
+                )}
+              </TouchableOpacity>
+            </View>
+
+            {queuedItems.map((item) => (
+              <View key={item.clientRequestId} style={styles.queuedCard}>
+                <View style={styles.queuedInfo}>
+                  <Text style={styles.queuedTitle} numberOfLines={1}>
+                    {item.title}
+                  </Text>
+                  <Text style={styles.queuedSub}>
+                    {`${item.building} \u00B7 ${item.room} \u00B7 ${item.priority}`}
+                  </Text>
+                </View>
+
+                <TouchableOpacity
+                  onPress={() => handleDiscardQueued(item)}
+                  style={styles.discardBtn}
+                >
+                  <Ionicons name="trash-outline" size={16} color="#B45309" />
+                </TouchableOpacity>
+              </View>
+            ))}
+          </View>
+        ) : null}
 
         <View style={styles.summaryCard}>
           <View style={styles.summaryTop}>
@@ -227,6 +354,18 @@ export default function RequestsScreen() {
             <ActivityIndicator size="large" color="#2878E5" />
             <Text style={styles.loadingText}>Loading your requests...</Text>
           </View>
+        ) : loadError && requests.length === 0 ? (
+          <View style={styles.emptyCard}>
+            <Ionicons name="cloud-offline-outline" size={34} color="#D34E4E" />
+            <Text style={styles.emptyTitle}>Could not load requests</Text>
+            <Text style={styles.emptySubtitle}>{loadError}</Text>
+            <TouchableOpacity
+              style={styles.emptyButton}
+              onPress={() => void fetchAll(true)}
+            >
+              <Text style={styles.emptyButtonText}>Retry</Text>
+            </TouchableOpacity>
+          </View>
         ) : filteredRequests.length > 0 ? (
           <View style={styles.requestList}>
             {filteredRequests.map((request) => {
@@ -258,9 +397,7 @@ export default function RequestsScreen() {
                       <Text style={styles.requestTitle} numberOfLines={1}>
                         {request.title}
                       </Text>
-                      <Text style={styles.categoryText}>
-                        {request.service}
-                      </Text>
+                      <Text style={styles.categoryText}>{request.service}</Text>
                     </View>
 
                     <Ionicons
@@ -274,8 +411,10 @@ export default function RequestsScreen() {
 
                   <View style={styles.detailsRow}>
                     <View>
-                      <Text style={styles.metaLabel}>REQUEST ID</Text>
-                      <Text style={styles.metaValue}>{request.id}</Text>
+                      <Text style={styles.metaLabel}>REFERENCE</Text>
+                      <Text style={styles.metaValue}>
+                        {formatShortId(request.id)}
+                      </Text>
                     </View>
                     <View style={styles.dateColumn}>
                       <Text style={styles.metaLabel}>SUBMITTED</Text>
@@ -286,11 +425,21 @@ export default function RequestsScreen() {
                   </View>
 
                   <View style={styles.cardBottom}>
-                    <View style={[styles.statusPill, { backgroundColor: status.bg }]}>
+                    <View
+                      style={[
+                        styles.statusPill,
+                        { backgroundColor: status.bg },
+                      ]}
+                    >
                       <View
-                        style={[styles.statusDot, { backgroundColor: status.color }]}
+                        style={[
+                          styles.statusDot,
+                          { backgroundColor: status.color },
+                        ]}
                       />
-                      <Text style={[styles.statusText, { color: status.color }]}>
+                      <Text
+                        style={[styles.statusText, { color: status.color }]}
+                      >
                         {request.status}
                       </Text>
                     </View>
@@ -303,102 +452,112 @@ export default function RequestsScreen() {
         ) : (
           <View style={styles.emptyCard}>
             <View style={styles.emptyIcon}>
-              <Ionicons
-                name="file-tray-outline"
-                size={32}
-                color="#6683AA"
-              />
+              <Ionicons name="file-tray-outline" size={32} color="#6683AA" />
             </View>
-            <Text style={styles.emptyTitle}>
-              {selectedFilter === 'All'
-                ? 'Nothing here yet'
-                : `No ${selectedFilter.toLowerCase()} requests`}
-            </Text>
-            <Text style={styles.emptyDescription}>
-              {selectedFilter === 'All'
-                ? 'Your service requests will appear here once you submit one.'
-                : 'There are no requests in this category right now.'}
+            <Text style={styles.emptyTitle}>No requests yet</Text>
+            <Text style={styles.emptySubtitle}>
+              Submit a new request or scan a room QR sticker to get started.
             </Text>
             <TouchableOpacity
-              style={styles.browseButton}
-              onPress={openExplore}
-              activeOpacity={0.85}
+              style={styles.emptyButton}
+              onPress={openCreateRequest}
             >
-              <Text style={styles.browseButtonText}>Explore services</Text>
-              <Ionicons name="arrow-forward" size={16} color="#FFFFFF" />
+              <Text style={styles.emptyButtonText}>Create request</Text>
             </TouchableOpacity>
           </View>
         )}
-
-        <TouchableOpacity
-          style={styles.newRequestCard}
-          onPress={openExplore}
-          activeOpacity={0.85}
-        >
-          <View style={styles.newRequestIcon}>
-            <Ionicons name="add" size={23} color="#2878E5" />
-          </View>
-          <View style={styles.newRequestInfo}>
-            <Text style={styles.newRequestTitle}>Need campus assistance?</Text>
-            <Text style={styles.newRequestSubtitle}>
-              Browse services and submit a request.
-            </Text>
-          </View>
-          <Ionicons name="arrow-forward" size={18} color="#2878E5" />
-        </TouchableOpacity>
-
-        <Text style={styles.footer}>REZARK CAMPUS</Text>
       </ScrollView>
     </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
-  safeArea: {
-    flex: 1,
-    backgroundColor: '#F7F9FC',
-  },
-  container: {
-    paddingHorizontal: 20,
-    paddingTop: 13,
-    paddingBottom: 35,
-  },
+  safeArea: { flex: 1, backgroundColor: '#F7F9FC' },
+  container: { paddingHorizontal: 20, paddingTop: 14, paddingBottom: 38 },
   header: {
     flexDirection: 'row',
-    alignItems: 'center',
     justifyContent: 'space-between',
-    marginBottom: 22,
+    alignItems: 'center',
+    marginBottom: 20,
   },
   eyebrow: {
     color: '#2878E5',
     fontSize: 9,
     fontWeight: '800',
-    letterSpacing: 1.7,
-    marginBottom: 7,
+    letterSpacing: 1.5,
   },
   heading: {
-    color: '#172943',
-    fontSize: 27,
+    color: '#17253C',
+    fontSize: 26,
     fontWeight: '800',
+    marginTop: 5,
   },
   subtitle: {
-    color: '#8996A8',
-    fontSize: 12,
-    marginTop: 6,
+    color: '#8995A6',
+    fontSize: 11,
+    marginTop: 4,
   },
   addButton: {
-    width: 45,
-    height: 45,
+    width: 46,
+    height: 46,
     borderRadius: 15,
     backgroundColor: '#2878E5',
     alignItems: 'center',
     justifyContent: 'center',
   },
+  offlineBox: {
+    backgroundColor: '#FFFBEB',
+    borderWidth: 1,
+    borderColor: '#FDE68A',
+    borderRadius: 16,
+    padding: 14,
+    marginBottom: 18,
+    gap: 10,
+  },
+  offlineHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  offlineTitleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 7,
+  },
+  offlineTitle: {
+    fontSize: 12,
+    fontWeight: '800',
+    color: '#92400E',
+  },
+  syncNowBtn: {
+    backgroundColor: '#D97706',
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    borderRadius: 8,
+  },
+  syncNowText: {
+    color: '#FFFFFF',
+    fontSize: 11,
+    fontWeight: '800',
+  },
+  queuedCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    backgroundColor: '#FFFFFF',
+    borderRadius: 11,
+    padding: 11,
+    borderWidth: 1,
+    borderColor: '#FEF3C7',
+  },
+  queuedInfo: { flex: 1, paddingRight: 8 },
+  queuedTitle: { fontSize: 12, fontWeight: '800', color: '#17253C' },
+  queuedSub: { fontSize: 10, color: '#92400E', marginTop: 3 },
+  discardBtn: { padding: 6 },
   summaryCard: {
     backgroundColor: '#173D70',
-    borderRadius: 21,
+    borderRadius: 20,
     padding: 19,
-    overflow: 'hidden',
   },
   summaryTop: {
     flexDirection: 'row',
@@ -406,293 +565,173 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   summaryEyebrow: {
-    color: '#B8D2F4',
+    color: '#BBD2ED',
     fontSize: 9,
     fontWeight: '800',
-    letterSpacing: 1.5,
+    letterSpacing: 1.4,
   },
   summaryHeading: {
     color: '#FFFFFF',
-    fontSize: 17,
+    fontSize: 19,
     fontWeight: '800',
     marginTop: 5,
   },
   summaryIcon: {
-    width: 40,
-    height: 40,
-    borderRadius: 13,
-    backgroundColor: '#315A8B',
+    width: 44,
+    height: 44,
+    borderRadius: 14,
+    backgroundColor: '#2B5385',
     alignItems: 'center',
     justifyContent: 'center',
   },
   statsRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    marginTop: 22,
+    justifyContent: 'space-between',
+    marginTop: 18,
     paddingTop: 16,
     borderTopWidth: 1,
-    borderTopColor: '#355985',
+    borderTopColor: '#2B5385',
   },
-  stat: {
-    flex: 1,
-  },
-  statNumber: {
-    color: '#FFFFFF',
-    fontSize: 25,
-    fontWeight: '800',
-  },
-  statLabel: {
-    color: '#C0D2E8',
-    fontSize: 10,
-    marginTop: 4,
-  },
-  statDivider: {
-    width: 1,
-    height: 35,
-    backgroundColor: '#45658C',
-    marginHorizontal: 12,
-  },
-  filterSection: {
-    marginTop: 27,
-  },
+  stat: { flex: 1, alignItems: 'center' },
+  statDivider: { width: 1, height: 28, backgroundColor: '#2B5385' },
+  statNumber: { color: '#FFFFFF', fontSize: 22, fontWeight: '800' },
+  statLabel: { color: '#C5D6EA', fontSize: 10, marginTop: 3 },
+  filterSection: { marginTop: 24 },
   sectionTitle: {
-    color: '#1D2C43',
+    color: '#17253C',
     fontSize: 16,
     fontWeight: '800',
-    marginBottom: 13,
+    marginBottom: 12,
   },
-  filterRow: {
-    flexDirection: 'row',
-    gap: 9,
-  },
+  filterRow: { flexDirection: 'row', gap: 9 },
   filterButton: {
+    flex: 1,
     flexDirection: 'row',
+    justifyContent: 'center',
     alignItems: 'center',
-    gap: 7,
-    paddingHorizontal: 15,
-    paddingVertical: 10,
-    borderRadius: 22,
+    gap: 6,
     backgroundColor: '#FFFFFF',
     borderWidth: 1,
     borderColor: '#E9EDF3',
+    paddingVertical: 11,
+    borderRadius: 12,
   },
-  filterActive: {
-    backgroundColor: '#2878E5',
-    borderColor: '#2878E5',
-  },
-  filterText: {
-    color: '#6D7B90',
-    fontSize: 11,
-    fontWeight: '700',
-  },
-  filterTextActive: {
-    color: '#FFFFFF',
-  },
-  filterCount: {
-    color: '#8A98AA',
-    fontSize: 10,
-    fontWeight: '700',
-  },
-  filterCountActive: {
-    color: '#DCEBFF',
-  },
+  filterActive: { backgroundColor: '#2878E5', borderColor: '#2878E5' },
+  filterText: { fontSize: 11, fontWeight: '700', color: '#64748B' },
+  filterTextActive: { color: '#FFFFFF' },
+  filterCount: { fontSize: 10, fontWeight: '800', color: '#94A3B8' },
+  filterCountActive: { color: '#DCEAFF' },
   listHeader: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    marginTop: 27,
-    marginBottom: 13,
+    marginTop: 24,
+    marginBottom: 12,
   },
-  listTitle: {
-    color: '#1D2C43',
-    fontSize: 16,
-    fontWeight: '800',
+  listTitle: { color: '#17253C', fontSize: 16, fontWeight: '800' },
+  countText: { color: '#8995A6', fontSize: 11 },
+  loadingCard: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 16,
+    padding: 30,
+    alignItems: 'center',
+    gap: 10,
   },
-  countText: {
-    color: '#8C98A8',
-    fontSize: 10,
-  },
-  requestList: {
-    gap: 12,
-  },
+  loadingText: { color: '#8995A6', fontSize: 12 },
+  requestList: { gap: 12 },
   requestCard: {
     backgroundColor: '#FFFFFF',
-    borderRadius: 17,
+    borderRadius: 16,
+    padding: 15,
     borderWidth: 1,
     borderColor: '#EDF0F5',
-    padding: 15,
   },
-  cardTop: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-  },
+  cardTop: { flexDirection: 'row', alignItems: 'center', gap: 11 },
   requestIcon: {
-    width: 47,
-    height: 47,
-    borderRadius: 14,
+    width: 44,
+    height: 44,
+    borderRadius: 13,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  requestInfo: {
-    flex: 1,
-  },
-  requestTitle: {
-    color: '#263750',
-    fontSize: 13,
-    fontWeight: '800',
-  },
-  categoryText: {
-    color: '#8995A6',
-    fontSize: 10,
-    marginTop: 5,
-  },
+  requestInfo: { flex: 1 },
+  requestTitle: { fontSize: 14, fontWeight: '800', color: '#17253C' },
+  categoryText: { fontSize: 11, color: '#8995A6', marginTop: 3 },
   cardDivider: {
     height: 1,
-    backgroundColor: '#F0F2F6',
-    marginVertical: 14,
+    backgroundColor: '#F0F3F7',
+    marginVertical: 13,
   },
   detailsRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
+    marginBottom: 13,
   },
-  dateColumn: {
-    alignItems: 'flex-end',
-  },
+  dateColumn: { alignItems: 'flex-end' },
   metaLabel: {
-    color: '#A0AAB8',
     fontSize: 8,
     fontWeight: '800',
+    color: '#9AA5B4',
     letterSpacing: 1,
   },
   metaValue: {
-    color: '#526178',
-    fontSize: 10,
-    fontWeight: '600',
-    marginTop: 5,
+    fontSize: 11,
+    fontWeight: '700',
+    color: '#334155',
+    marginTop: 4,
   },
   cardBottom: {
     flexDirection: 'row',
-    alignItems: 'center',
     justifyContent: 'space-between',
-    marginTop: 14,
-    paddingTop: 11,
-    borderTopWidth: 1,
-    borderTopColor: '#F0F2F6',
+    alignItems: 'center',
   },
   statusPill: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    borderRadius: 20,
     paddingHorizontal: 10,
     paddingVertical: 6,
+    borderRadius: 9,
   },
-  statusDot: {
-    width: 6,
-    height: 6,
-    borderRadius: 3,
-  },
-  statusText: {
-    fontSize: 9,
-    fontWeight: '800',
-  },
-  viewDetails: {
-    color: '#2878E5',
-    fontSize: 10,
-    fontWeight: '700',
-  },
-  loadingCard: {
-    backgroundColor: '#FFFFFF',
-    borderRadius: 17,
-    padding: 35,
-    alignItems: 'center',
-  },
-  loadingText: {
-    color: '#8995A6',
-    fontSize: 12,
-    marginTop: 12,
-  },
+  statusDot: { width: 6, height: 6, borderRadius: 3 },
+  statusText: { fontSize: 10, fontWeight: '800' },
+  viewDetails: { fontSize: 11, fontWeight: '800', color: '#2878E5' },
   emptyCard: {
     backgroundColor: '#FFFFFF',
-    borderRadius: 19,
+    borderRadius: 18,
+    padding: 28,
+    alignItems: 'center',
     borderWidth: 1,
     borderColor: '#EDF0F5',
-    padding: 27,
-    alignItems: 'center',
   },
   emptyIcon: {
-    width: 62,
-    height: 62,
-    borderRadius: 20,
-    backgroundColor: '#EAF1FB',
+    width: 60,
+    height: 60,
+    borderRadius: 18,
+    backgroundColor: '#EAF2FF',
     alignItems: 'center',
     justifyContent: 'center',
   },
   emptyTitle: {
-    color: '#293951',
-    fontSize: 16,
+    fontSize: 15,
     fontWeight: '800',
-    marginTop: 15,
+    color: '#17253C',
+    marginTop: 14,
   },
-  emptyDescription: {
+  emptySubtitle: {
+    fontSize: 11,
     color: '#8995A6',
-    fontSize: 11,
     textAlign: 'center',
+    marginTop: 6,
     lineHeight: 18,
-    marginTop: 7,
   },
-  browseButton: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 9,
+  emptyButton: {
+    marginTop: 16,
     backgroundColor: '#2878E5',
-    borderRadius: 12,
-    paddingHorizontal: 17,
+    paddingHorizontal: 18,
     paddingVertical: 11,
-    marginTop: 19,
+    borderRadius: 11,
   },
-  browseButtonText: {
-    color: '#FFFFFF',
-    fontSize: 11,
-    fontWeight: '800',
-  },
-  newRequestCard: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-    backgroundColor: '#EAF2FF',
-    borderRadius: 16,
-    padding: 14,
-    marginTop: 22,
-  },
-  newRequestIcon: {
-    width: 42,
-    height: 42,
-    borderRadius: 13,
-    backgroundColor: '#FFFFFF',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  newRequestInfo: {
-    flex: 1,
-  },
-  newRequestTitle: {
-    color: '#29446C',
-    fontSize: 12,
-    fontWeight: '800',
-  },
-  newRequestSubtitle: {
-    color: '#7890B0',
-    fontSize: 10,
-    marginTop: 4,
-  },
-  footer: {
-    color: '#A3ADBA',
-    fontSize: 9,
-    fontWeight: '700',
-    letterSpacing: 2,
-    textAlign: 'center',
-    marginTop: 28,
-  },
+  emptyButtonText: { color: '#FFFFFF', fontSize: 12, fontWeight: '800' },
 });

@@ -28,6 +28,15 @@ export type ServiceRequest = {
   createdAt: string;
 };
 
+export type CreateRequestInput = Omit<
+  ServiceRequest,
+  'id' | 'status' | 'createdAt'
+> & {
+  serviceId?: string | null;
+  assetId?: string | null;
+  clientRequestId?: string | null;
+};
+
 type DatabaseRequest = {
   id: string;
   student_id: string;
@@ -88,19 +97,24 @@ async function getCurrentStudentContext() {
     throw new Error('Please sign in to access service requests.');
   }
 
-  const { data: membership, error: membershipError } = await supabase
+  const { data: memberships, error: membershipError } = await supabase
     .from('university_memberships')
-    .select('university_id, role, status')
+    .select('university_id, campus_id, role, status, is_default')
     .eq('user_id', user.id)
     .eq('role', 'student')
-    .eq('status', 'active')
-    .eq('is_default', true)
-    .limit(1)
-    .maybeSingle();
+    .eq('status', 'active');
 
   if (membershipError) {
     throw new Error(membershipError.message);
   }
+
+  const rows = (memberships ?? []) as {
+    university_id: string;
+    campus_id: string | null;
+    is_default: boolean | null;
+  }[];
+
+  const membership = rows.find((m) => m.is_default === true) ?? rows[0];
 
   if (!membership) {
     throw new Error('No active student university membership found.');
@@ -109,6 +123,7 @@ async function getCurrentStudentContext() {
   return {
     userId: user.id,
     universityId: membership.university_id,
+    campusId: membership.campus_id,
   };
 }
 
@@ -126,13 +141,18 @@ export async function getServices() {
     throw new Error(`Unable to load services: ${error.message}`);
   }
 
-  return data ?? [];
+  return (data ?? []) as {
+    id: string;
+    name: string;
+    category: string | null;
+    description: string | null;
+  }[];
 }
 
 export async function saveRequest(
-  request: Omit<ServiceRequest, 'id' | 'status' | 'createdAt'>
+  request: CreateRequestInput
 ): Promise<ServiceRequest> {
-  const { userId, universityId } = await getCurrentStudentContext();
+  const { userId, universityId, campusId } = await getCurrentStudentContext();
 
   const { data: services, error: serviceError } = await supabase
     .from('services')
@@ -144,33 +164,37 @@ export async function saveRequest(
     throw new Error(`Unable to load services: ${serviceError.message}`);
   }
 
+  const serviceList = (services ?? []) as {
+    id: string;
+    name: string;
+    category: string | null;
+  }[];
+
   const normalizedService = request.service.trim().toLowerCase();
 
-  const selectedService = (services ?? []).find(
-    (item) =>
-      item.name.trim().toLowerCase() === normalizedService ||
-      (item.category ?? '').trim().toLowerCase() === normalizedService
-  );
+  const selectedService =
+    (request.serviceId
+      ? serviceList.find((item) => item.id === request.serviceId)
+      : undefined) ??
+    serviceList.find(
+      (item) =>
+        item.name.trim().toLowerCase() === normalizedService ||
+        (item.category ?? '').trim().toLowerCase() === normalizedService
+    ) ??
+    serviceList.find((item) =>
+      item.name.trim().toLowerCase().includes(normalizedService)
+    ) ??
+    serviceList[0];
 
   if (!selectedService) {
     throw new Error(
-      `The service "${request.service}" is not available. Please select a service from the current university catalogue.`
+      'No active services are configured for your university yet.'
     );
   }
 
-  // Diagnostic: compare the authenticated user and the exact values
-  // against the service_requests INSERT policy before submitting.
-  const {
-    data: { user: authenticatedUser },
-    error: currentUserError,
-  } = await supabase.auth.getUser();
-
-  if (currentUserError || !authenticatedUser) {
-    throw new Error('Your session expired. Please sign in again.');
-  }
-
-  const insertPayload = {
+  const insertPayload: Record<string, unknown> = {
     university_id: universityId,
+    campus_id: campusId,
     student_id: userId,
     service_id: selectedService.id,
     title: request.title.trim(),
@@ -181,17 +205,12 @@ export async function saveRequest(
     status: 'submitted',
   };
 
-  console.log('REQUEST SUBMISSION DIAGNOSTIC:', {
-    authenticated_user_id: authenticatedUser.id,
-    payload_student_id: insertPayload.student_id,
-    student_id_matches_auth: insertPayload.student_id === authenticatedUser.id,
-    university_id: insertPayload.university_id,
-    service_id: insertPayload.service_id,
-    selected_service_name: selectedService.name,
-    selected_service_category: selectedService.category,
-    status: insertPayload.status,
-    priority: insertPayload.priority,
-  });
+  if (request.clientRequestId) {
+    insertPayload.client_request_id = request.clientRequestId;
+  }
+  if (request.assetId) {
+    insertPayload.asset_id = request.assetId;
+  }
 
   const { data, error } = await supabase
     .from('service_requests')
@@ -200,17 +219,25 @@ export async function saveRequest(
     .single();
 
   if (error) {
-    console.error('REQUEST INSERT FAILED:', {
-      code: error.code,
-      message: error.message,
-      details: error.details,
-      hint: error.hint,
-    });
+    // Idempotent recovery: if an offline retry hits the unique client_request_id index,
+    // return the already-created request instead of duplicating or failing.
+    if (error.code === '23505' && request.clientRequestId) {
+      const { data: existing, error: fetchError } = await supabase
+        .from('service_requests')
+        .select('*')
+        .eq('university_id', universityId)
+        .eq('student_id', userId)
+        .eq('client_request_id', request.clientRequestId)
+        .maybeSingle();
+
+      if (!fetchError && existing) {
+        return mapRequest(existing as DatabaseRequest, selectedService.name);
+      }
+    }
 
     throw new Error(
       `Request submission failed: ${error.message}` +
-        (error.details ? ` Details: ${error.details}` : '') +
-        (error.hint ? ` Hint: ${error.hint}` : '')
+        (error.details ? ` Details: ${error.details}` : '')
     );
   }
 
@@ -230,12 +257,7 @@ export async function uploadIssuePhoto(
   }
 
   const normalizedMime = mimeType.toLowerCase();
-
-  const allowedMimeTypes = [
-    'image/jpeg',
-    'image/png',
-    'image/webp',
-  ];
+  const allowedMimeTypes = ['image/jpeg', 'image/png', 'image/webp'];
 
   if (!allowedMimeTypes.includes(normalizedMime)) {
     throw new Error('Only JPEG, PNG and WebP images are supported.');
@@ -255,8 +277,7 @@ export async function uploadIssuePhoto(
     throw new Error('Unsupported image file extension.');
   }
 
-  const storagePath =
-    `${universityId}/${requestId}/${userId}/issue_${Date.now()}.${safeExtension}`;
+  const storagePath = `${universityId}/${requestId}/${userId}/issue_${Date.now()}.${safeExtension}`;
 
   const { error: uploadError } = await supabase.storage
     .from('request-evidence')
@@ -277,13 +298,12 @@ export async function uploadIssuePhoto(
       uploaded_by: userId,
       attachment_type: 'issue',
       storage_path: storagePath,
+      mime_type: normalizedMime,
+      file_size_bytes: imageBuffer.byteLength,
     });
 
   if (attachmentError) {
-    await supabase.storage
-      .from('request-evidence')
-      .remove([storagePath]);
-
+    await supabase.storage.from('request-evidence').remove([storagePath]);
     throw new Error(
       `Image record could not be saved: ${attachmentError.message}`
     );
