@@ -6,12 +6,14 @@ import {
   ScrollView,
   StatusBar,
   StyleSheet,
-  Text,
   TextInput,
-  TouchableOpacity,
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { Touchable as TouchableOpacity } from '@/components/ui/touchable';
+import { AppText as Text } from '@/components/ui/app-text';
+import { glassSurface, heroGradient, screenBackground } from '@/components/ui/glass';
+import { FadeIn } from '@/components/ui/fade-in';
 
 const categories = [
   { id: 'all', name: 'All', icon: 'grid-outline' as const, color: '#315FC4', bg: '#EAF1FF' },
@@ -115,6 +117,7 @@ export default function ExploreScreen() {
     <SafeAreaView style={styles.safeArea} edges={['top']}>
       <StatusBar barStyle="dark-content" />
 
+      <FadeIn style={{ flex: 1 }}>
       <ScrollView
         showsVerticalScrollIndicator={false}
         contentContainerStyle={styles.container}
@@ -330,6 +333,7 @@ export default function ExploreScreen() {
           <Text style={styles.footerCaption}>UNIVERSITY SERVICES, CONNECTED.</Text>
         </View>
       </ScrollView>
+      </FadeIn>
     </SafeAreaView>
   );
 }
@@ -338,6 +342,7 @@ const styles = StyleSheet.create({
   safeArea: {
     flex: 1,
     backgroundColor: '#F6F8FC',
+    ...screenBackground,
   },
   container: {
     paddingHorizontal: 19,
@@ -372,7 +377,7 @@ const styles = StyleSheet.create({
   },
   brandSub: {
     color: '#8995A6',
-    fontSize: 8,
+    fontSize: 10,
     letterSpacing: 2.5,
     marginTop: 2,
   },
@@ -392,7 +397,7 @@ const styles = StyleSheet.create({
   },
   eyebrow: {
     color: '#315FC4',
-    fontSize: 9,
+    fontSize: 10,
     fontWeight: '900',
     letterSpacing: 1.7,
     marginBottom: 9,
@@ -460,6 +465,7 @@ const styles = StyleSheet.create({
     borderColor: '#E9EDF3',
     paddingVertical: 10,
     gap: 7,
+    ...glassSurface,
   },
   categoryItemActive: {
     backgroundColor: '#315FC4',
@@ -474,7 +480,7 @@ const styles = StyleSheet.create({
   },
   categoryName: {
     color: '#596A82',
-    fontSize: 9,
+    fontSize: 10,
     fontWeight: '700',
   },
   categoryNameActive: {
@@ -490,6 +496,7 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
     flexDirection: 'row',
     alignItems: 'center',
+    ...heroGradient,
   },
   featuredCopy: {
     flex: 1,
@@ -508,7 +515,7 @@ const styles = StyleSheet.create({
   },
   featuredEyebrow: {
     color: '#CFDDF0',
-    fontSize: 8,
+    fontSize: 10,
     fontWeight: '800',
     letterSpacing: 1.2,
   },
@@ -522,7 +529,7 @@ const styles = StyleSheet.create({
   },
   featuredSubtitle: {
     color: '#D1DDED',
-    fontSize: 9,
+    fontSize: 10,
     lineHeight: 16,
     marginTop: 8,
     maxWidth: 195,
@@ -585,6 +592,7 @@ const styles = StyleSheet.create({
     borderColor: '#E9EDF3',
     borderRadius: 18,
     padding: 13,
+    ...glassSurface,
   },
   serviceTop: {
     flexDirection: 'row',
@@ -606,7 +614,7 @@ const styles = StyleSheet.create({
   },
   popularText: {
     color: '#B7791F',
-    fontSize: 7,
+    fontSize: 9,
     fontWeight: '900',
     letterSpacing: 0.5,
   },
@@ -618,7 +626,7 @@ const styles = StyleSheet.create({
   },
   serviceDescription: {
     color: '#8491A3',
-    fontSize: 9,
+    fontSize: 10,
     lineHeight: 15,
     marginTop: 6,
     minHeight: 30,
@@ -634,7 +642,7 @@ const styles = StyleSheet.create({
   },
   serviceAction: {
     color: '#315FC4',
-    fontSize: 9,
+    fontSize: 10,
     fontWeight: '800',
   },
 
@@ -706,7 +714,7 @@ const styles = StyleSheet.create({
   },
   footerCaption: {
     color: '#A0AABA',
-    fontSize: 7,
+    fontSize: 9,
     letterSpacing: 1.4,
     marginTop: 5,
   },

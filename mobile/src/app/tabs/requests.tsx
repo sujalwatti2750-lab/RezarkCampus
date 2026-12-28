@@ -16,11 +16,13 @@ import {
   ScrollView,
   StatusBar,
   StyleSheet,
-  Text,
-  TouchableOpacity,
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { Touchable as TouchableOpacity } from '@/components/ui/touchable';
+import { AppText as Text } from '@/components/ui/app-text';
+import { glassSurface, heroGradient, primaryGradient, screenBackground } from '@/components/ui/glass';
+import { FadeIn } from '@/components/ui/fade-in';
 
 const filters = ['All', 'Active', 'Completed'] as const;
 type Filter = (typeof filters)[number];
@@ -194,6 +196,7 @@ export default function RequestsScreen() {
     <SafeAreaView style={styles.safeArea} edges={['top']}>
       <StatusBar barStyle="dark-content" />
 
+      <FadeIn style={{ flex: 1 }}>
       <ScrollView
         showsVerticalScrollIndicator={false}
         contentContainerStyle={styles.container}
@@ -467,12 +470,13 @@ export default function RequestsScreen() {
           </View>
         )}
       </ScrollView>
+      </FadeIn>
     </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
-  safeArea: { flex: 1, backgroundColor: '#F7F9FC' },
+  safeArea: { flex: 1, backgroundColor: '#F7F9FC', ...screenBackground },
   container: { paddingHorizontal: 20, paddingTop: 14, paddingBottom: 38 },
   header: {
     flexDirection: 'row',
@@ -482,7 +486,7 @@ const styles = StyleSheet.create({
   },
   eyebrow: {
     color: '#2878E5',
-    fontSize: 9,
+    fontSize: 10,
     fontWeight: '800',
     letterSpacing: 1.5,
   },
@@ -549,6 +553,7 @@ const styles = StyleSheet.create({
     padding: 11,
     borderWidth: 1,
     borderColor: '#FEF3C7',
+    ...glassSurface,
   },
   queuedInfo: { flex: 1, paddingRight: 8 },
   queuedTitle: { fontSize: 12, fontWeight: '800', color: '#17253C' },
@@ -558,6 +563,7 @@ const styles = StyleSheet.create({
     backgroundColor: '#173D70',
     borderRadius: 20,
     padding: 19,
+    ...heroGradient,
   },
   summaryTop: {
     flexDirection: 'row',
@@ -566,7 +572,7 @@ const styles = StyleSheet.create({
   },
   summaryEyebrow: {
     color: '#BBD2ED',
-    fontSize: 9,
+    fontSize: 10,
     fontWeight: '800',
     letterSpacing: 1.4,
   },
@@ -637,6 +643,7 @@ const styles = StyleSheet.create({
     padding: 30,
     alignItems: 'center',
     gap: 10,
+    ...glassSurface,
   },
   loadingText: { color: '#8995A6', fontSize: 12 },
   requestList: { gap: 12 },
@@ -646,6 +653,7 @@ const styles = StyleSheet.create({
     padding: 15,
     borderWidth: 1,
     borderColor: '#EDF0F5',
+    ...glassSurface,
   },
   cardTop: { flexDirection: 'row', alignItems: 'center', gap: 11 },
   requestIcon: {
@@ -670,7 +678,7 @@ const styles = StyleSheet.create({
   },
   dateColumn: { alignItems: 'flex-end' },
   metaLabel: {
-    fontSize: 8,
+    fontSize: 10,
     fontWeight: '800',
     color: '#9AA5B4',
     letterSpacing: 1,
@@ -704,6 +712,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     borderWidth: 1,
     borderColor: '#EDF0F5',
+    ...glassSurface,
   },
   emptyIcon: {
     width: 60,
@@ -732,6 +741,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 18,
     paddingVertical: 11,
     borderRadius: 11,
+    ...primaryGradient,
   },
   emptyButtonText: { color: '#FFFFFF', fontSize: 12, fontWeight: '800' },
 });

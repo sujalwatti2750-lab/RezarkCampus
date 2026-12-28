@@ -2,14 +2,16 @@
 import { Ionicons } from '@expo/vector-icons';
 import { router, useLocalSearchParams } from 'expo-router';
 import {
-    ScrollView,
-    StatusBar,
-    StyleSheet,
-    Text,
-    TouchableOpacity,
-    View,
+  ScrollView,
+  StatusBar,
+  StyleSheet,
+  View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { Touchable as TouchableOpacity } from '@/components/ui/touchable';
+import { AppText as Text } from '@/components/ui/app-text';
+import { screenBackground } from '@/components/ui/glass';
+import { FadeIn } from '@/components/ui/fade-in';
 
 const serviceInfo: Record<string, {
   description: string;
@@ -87,6 +89,7 @@ export default function ServiceDetailsScreen() {
         <View style={{ width: 42 }} />
       </View>
 
+      <FadeIn style={{ flex: 1 }}>
       <ScrollView
         showsVerticalScrollIndicator={false}
         contentContainerStyle={styles.container}
@@ -167,6 +170,7 @@ export default function ServiceDetailsScreen() {
           </Text>
         </View>
       </ScrollView>
+      </FadeIn>
 
       <View style={styles.bottomBar}>
         <TouchableOpacity style={styles.primaryButton} onPress={startRequest}>
@@ -182,6 +186,7 @@ const styles = StyleSheet.create({
   safeArea: {
     flex: 1,
     backgroundColor: '#FFFFFF',
+    ...screenBackground,
   },
   topBar: {
     height: 55,
@@ -218,7 +223,7 @@ const styles = StyleSheet.create({
   },
   eyebrow: {
     color: '#2878E5',
-    fontSize: 9,
+    fontSize: 10,
     fontWeight: '800',
     letterSpacing: 2,
   },

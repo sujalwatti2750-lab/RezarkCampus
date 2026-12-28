@@ -19,11 +19,13 @@ import {
   ScrollView,
   StatusBar,
   StyleSheet,
-  Text,
-  TouchableOpacity,
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { Touchable as TouchableOpacity } from '@/components/ui/touchable';
+import { AppText as Text } from '@/components/ui/app-text';
+import { glassSurface, heroGradient, screenBackground } from '@/components/ui/glass';
+import { FadeIn } from '@/components/ui/fade-in';
 
 export default function SharedIssuesScreen() {
   const [issues, setIssues] = useState<SharedCampusIssue[]>([]);
@@ -139,6 +141,7 @@ export default function SharedIssuesScreen() {
         </TouchableOpacity>
       </View>
 
+      <FadeIn style={{ flex: 1 }}>
       <ScrollView
         contentContainerStyle={styles.content}
         showsVerticalScrollIndicator={false}
@@ -273,12 +276,13 @@ export default function SharedIssuesScreen() {
           })
         )}
       </ScrollView>
+      </FadeIn>
     </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
-  safeArea: { flex: 1, backgroundColor: '#F7F9FC' },
+  safeArea: { flex: 1, backgroundColor: '#F7F9FC', ...screenBackground },
   topBar: {
     height: 56,
     flexDirection: 'row',
@@ -303,10 +307,11 @@ const styles = StyleSheet.create({
     backgroundColor: '#173D70',
     borderRadius: 18,
     padding: 18,
+    ...heroGradient,
   },
   heroEyebrow: {
     color: '#BBD2ED',
-    fontSize: 9,
+    fontSize: 10,
     fontWeight: '800',
     letterSpacing: 1.4,
   },
@@ -340,6 +345,7 @@ const styles = StyleSheet.create({
     padding: 15,
     borderWidth: 1,
     borderColor: '#EDF0F5',
+    ...glassSurface,
   },
   cardTop: {
     flexDirection: 'row',
@@ -396,6 +402,7 @@ const styles = StyleSheet.create({
     padding: 28,
     alignItems: 'center',
     gap: 8,
+    ...glassSurface,
   },
   stateTitle: { fontSize: 14, fontWeight: '800', color: '#17253C' },
   stateText: { fontSize: 12, color: '#8995A6', textAlign: 'center' },

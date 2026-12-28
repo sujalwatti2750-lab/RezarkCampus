@@ -9,6 +9,11 @@ import {
 } from 'expo-router/ui';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import {
+  glassSurface,
+  primaryGradient,
+  screenBackground,
+} from '@/components/ui/glass';
 
 type TabButtonProps = TabTriggerSlotProps & {
   label: string;
@@ -37,11 +42,11 @@ function TabButton({
         <Ionicons
           name={isFocused ? activeIcon : icon}
           size={25}
-          color={isFocused ? '#1765CC' : '#7D899B'}
+          color={isFocused ? '#FFFFFF' : '#7D899B'}
         />
       </View>
 
-      <Text style={[styles.label, isFocused && styles.activeLabel]}>
+      <Text numberOfLines={1} maxFontSizeMultiplier={1.1} style={[styles.label, isFocused && styles.activeLabel]}>
         {label}
       </Text>
     </Pressable>
@@ -93,6 +98,7 @@ export default function AppTabs() {
         <TabTrigger name="service-details" href="/tabs/service-details" />
         <TabTrigger name="create-request" href="/tabs/create-request" />
         <TabTrigger name="request-details" href="/tabs/request-details" />
+        <TabTrigger name="shared-issues" href="/tabs/shared-issues" />
       </TabList>
     </Tabs>
   );
@@ -101,21 +107,18 @@ export default function AppTabs() {
 const styles = StyleSheet.create({
   screen: {
     flex: 1,
+    ...screenBackground,
   },
   tabBar: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-around',
-    backgroundColor: '#FFFFFF',
-    borderTopWidth: 1,
-    borderTopColor: '#EDF0F5',
+    ...glassSurface,
+    backgroundColor: 'rgba(255,255,255,0.92)',
+    borderTopLeftRadius: 26,
+    borderTopRightRadius: 26,
     paddingTop: 9,
     paddingHorizontal: 8,
-    elevation: 12,
-    shadowColor: '#17253C',
-    shadowOffset: { width: 0, height: -3 },
-    shadowOpacity: 0.06,
-    shadowRadius: 10,
   },
   tabButton: {
     flex: 1,
@@ -132,7 +135,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   activeIconContainer: {
-    backgroundColor: '#DCEBFF',
+    ...primaryGradient,
   },
   label: {
     fontSize: 11,

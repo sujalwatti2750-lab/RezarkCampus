@@ -11,7 +11,6 @@ import {
   RefreshControl,
   ScrollView,
   StyleSheet,
-  Text,
   TextInput,
   View,
 } from 'react-native';
@@ -26,6 +25,9 @@ import {
   updateFoodReview,
 } from '@/lib/food-reviews';
 import { supabase } from '@/lib/supabase';
+import { AppText as Text } from '@/components/ui/app-text';
+import { glassSurface, primaryGradient, screenBackground } from '@/components/ui/glass';
+import { FadeIn } from '@/components/ui/fade-in';
 
 type MealFilter = MealType | 'all';
 
@@ -459,6 +461,7 @@ export default function FoodScreen() {
             </Pressable>
           </View>
 
+          <FadeIn style={{ flex: 1 }}>
           <ScrollView
             keyboardShouldPersistTaps="handled"
             contentContainerStyle={styles.form}
@@ -596,6 +599,7 @@ export default function FoodScreen() {
               )}
             </Pressable>
           </ScrollView>
+          </FadeIn>
         </View>
       </Modal>
     </View>
@@ -606,6 +610,7 @@ const styles = StyleSheet.create({
   container: {
     flex: 1,
     backgroundColor: '#F5F7FB',
+    ...screenBackground,
   },
   header: {
     paddingHorizontal: 20,
@@ -633,6 +638,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 5,
+    ...primaryGradient,
   },
   addButtonText: {
     color: '#FFFFFF',
@@ -674,6 +680,7 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
     borderWidth: 1,
     borderColor: '#EDF0F5',
+    ...glassSurface,
   },
   foodImage: {
     width: '100%',
@@ -799,6 +806,7 @@ const styles = StyleSheet.create({
     paddingVertical: 12,
     borderRadius: 10,
     marginTop: 18,
+    ...primaryGradient,
   },
   emptyButtonText: {
     color: '#FFFFFF',
@@ -910,6 +918,7 @@ const styles = StyleSheet.create({
     paddingVertical: 15,
     alignItems: 'center',
     marginTop: 25,
+    ...primaryGradient,
   },
   disabledButton: {
     opacity: 0.6,

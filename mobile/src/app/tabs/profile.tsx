@@ -9,11 +9,13 @@ import {
   ScrollView,
   StatusBar,
   StyleSheet,
-  Text,
-  TouchableOpacity,
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { Touchable as TouchableOpacity } from '@/components/ui/touchable';
+import { AppText as Text } from '@/components/ui/app-text';
+import { FadeIn } from '@/components/ui/fade-in';
+import { glassSurface, screenBackground } from '@/components/ui/glass';
 
 type ProfileData = {
   fullName: string | null;
@@ -257,6 +259,7 @@ export default function ProfileScreen() {
   return (
     <SafeAreaView style={styles.safeArea} edges={['top']}>
       <StatusBar barStyle="dark-content" />
+      <FadeIn style={{ flex: 1 }}>
       <ScrollView
         showsVerticalScrollIndicator={false}
         contentContainerStyle={styles.content}
@@ -400,6 +403,7 @@ export default function ProfileScreen() {
 
         <Text style={styles.version}>REZARK CAMPUS · VERSION 1.0</Text>
       </ScrollView>
+      </FadeIn>
     </SafeAreaView>
   );
 }
@@ -431,7 +435,7 @@ function DetailRow({
 const styles = StyleSheet.create({
   safeArea: {
     flex: 1,
-    backgroundColor: COLORS.background,
+    ...screenBackground,
   },
   content: {
     paddingHorizontal: 21,
@@ -491,6 +495,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: COLORS.border,
     padding: 18,
+    ...glassSurface,
   },
   profileTop: {
     flexDirection: 'row',
@@ -543,7 +548,7 @@ const styles = StyleSheet.create({
   },
   roleText: {
     color: COLORS.blue,
-    fontSize: 8,
+    fontSize: 10,
     fontWeight: '800',
     letterSpacing: 0.6,
   },
@@ -575,7 +580,7 @@ const styles = StyleSheet.create({
   },
   sectionCaption: {
     color: '#9AA4B2',
-    fontSize: 8,
+    fontSize: 10,
     fontWeight: '700',
     letterSpacing: 1,
   },
@@ -585,6 +590,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 15,
     borderWidth: 1,
     borderColor: COLORS.border,
+    ...glassSurface,
   },
   detailRow: {
     minHeight: 68,
@@ -623,6 +629,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 15,
     borderWidth: 1,
     borderColor: COLORS.border,
+    ...glassSurface,
   },
   menuItem: {
     minHeight: 77,
@@ -660,7 +667,7 @@ const styles = StyleSheet.create({
   },
   metaLabel: {
     color: '#9AA4B2',
-    fontSize: 8,
+    fontSize: 10,
     fontWeight: '700',
     letterSpacing: 1,
   },
@@ -679,6 +686,7 @@ const styles = StyleSheet.create({
     padding: 13,
     marginBottom: 15,
     gap: 10,
+    ...glassSurface,
   },
   errorContent: {
     flex: 1,
@@ -726,7 +734,7 @@ const styles = StyleSheet.create({
   version: {
     textAlign: 'center',
     color: '#A0AAB7',
-    fontSize: 9,
+    fontSize: 10,
     letterSpacing: 1,
     marginTop: 23,
   },

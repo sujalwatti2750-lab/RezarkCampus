@@ -17,12 +17,14 @@ import {
   ScrollView,
   StatusBar,
   StyleSheet,
-  Text,
   TextInput,
-  TouchableOpacity,
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { Touchable as TouchableOpacity } from '@/components/ui/touchable';
+import { AppText as Text } from '@/components/ui/app-text';
+import { screenBackground } from '@/components/ui/glass';
+import { FadeIn } from '@/components/ui/fade-in';
 
 const priorities = ['Low', 'Normal', 'Urgent'] as const;
 const MAX_IMAGE_SIZE = 15 * 1024 * 1024;
@@ -286,6 +288,7 @@ export default function CreateRequestScreen() {
           <View style={styles.headerSpacer} />
         </View>
 
+        <FadeIn style={{ flex: 1 }}>
         <ScrollView
           showsVerticalScrollIndicator={false}
           contentContainerStyle={styles.container}
@@ -508,6 +511,7 @@ export default function CreateRequestScreen() {
             PLEASE PROVIDE ACCURATE INFORMATION.
           </Text>
         </ScrollView>
+        </FadeIn>
       </SafeAreaView>
 
       <QrAssetScannerModal
@@ -520,7 +524,7 @@ export default function CreateRequestScreen() {
 }
 
 const styles = StyleSheet.create({
-  safeArea: { flex: 1, backgroundColor: '#FFFFFF' },
+  safeArea: { flex: 1, backgroundColor: '#FFFFFF', ...screenBackground },
   header: {
     height: 55,
     paddingHorizontal: 20,
@@ -542,7 +546,7 @@ const styles = StyleSheet.create({
   container: { paddingHorizontal: 21, paddingTop: 20, paddingBottom: 35 },
   eyebrow: {
     color: '#2878E5',
-    fontSize: 9,
+    fontSize: 10,
     fontWeight: '800',
     letterSpacing: 1.8,
   },
@@ -602,7 +606,7 @@ const styles = StyleSheet.create({
   },
   label: {
     color: '#718096',
-    fontSize: 9,
+    fontSize: 10,
     fontWeight: '800',
     letterSpacing: 1.2,
     marginTop: 20,
@@ -753,7 +757,7 @@ const styles = StyleSheet.create({
   submitText: { color: '#FFFFFF', fontSize: 13, fontWeight: '800' },
   footer: {
     color: '#A3ADBA',
-    fontSize: 9,
+    fontSize: 10,
     letterSpacing: 1.6,
     textAlign: 'center',
     marginTop: 22,

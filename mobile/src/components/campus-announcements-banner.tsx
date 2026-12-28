@@ -6,7 +6,11 @@ import {
 import { formatTimestamp } from '@/lib/operations';
 import { Ionicons } from '@expo/vector-icons';
 import { useEffect, useState } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import {
+  StyleSheet,
+  View,
+} from 'react-native';
+import { AppText as Text } from '@/components/ui/app-text';
 
 function getSeverityPalette(severity: AnnouncementSeverity) {
   switch (severity) {
@@ -144,7 +148,7 @@ const styles = StyleSheet.create({
   },
   badgeText: {
     color: '#FFFFFF',
-    fontSize: 9,
+    fontSize: 10,
     fontWeight: '800',
     letterSpacing: 0.8,
   },

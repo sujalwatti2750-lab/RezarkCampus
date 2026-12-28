@@ -17,12 +17,14 @@ import {
   ScrollView,
   StatusBar,
   StyleSheet,
-  Text,
   TextInput,
-  TouchableOpacity,
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { Touchable as TouchableOpacity } from '@/components/ui/touchable';
+import { AppText as Text } from '@/components/ui/app-text';
+import { glassSurface, primaryGradient, screenBackground } from '@/components/ui/glass';
+import { FadeIn } from '@/components/ui/fade-in';
 
 const STAGES: {
   status: ServiceRequest['status'];
@@ -385,6 +387,7 @@ export default function RequestDetailsScreen() {
             </TouchableOpacity>
           </View>
         ) : (
+          <FadeIn style={{ flex: 1 }}>
           <ScrollView
             showsVerticalScrollIndicator={false}
             contentContainerStyle={styles.content}
@@ -660,6 +663,7 @@ export default function RequestDetailsScreen() {
 
             <Text style={styles.footer}>REZARK CAMPUS</Text>
           </ScrollView>
+          </FadeIn>
         )}
       </SafeAreaView>
 
@@ -738,6 +742,7 @@ const styles = StyleSheet.create({
   safeArea: {
     flex: 1,
     backgroundColor: '#F7F9FC',
+    ...screenBackground,
   },
   header: {
     height: 57,
@@ -799,7 +804,7 @@ const styles = StyleSheet.create({
   },
   eyebrow: {
     color: '#2878E5',
-    fontSize: 9,
+    fontSize: 10,
     fontWeight: '800',
     letterSpacing: 1.6,
     marginBottom: 7,
@@ -865,7 +870,7 @@ const styles = StyleSheet.create({
   },
   requestIdLabel: {
     color: '#BBD0E8',
-    fontSize: 8,
+    fontSize: 10,
     fontWeight: '800',
     letterSpacing: 1.3,
   },
@@ -882,6 +887,7 @@ const styles = StyleSheet.create({
     borderColor: '#D6C8F5',
     padding: 16,
     marginTop: 16,
+    ...glassSurface,
   },
   confirmationTitle: {
     fontSize: 15,
@@ -948,6 +954,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: '#EDF0F5',
     paddingHorizontal: 15,
+    ...glassSurface,
   },
   detailRow: {
     paddingVertical: 13,
@@ -973,6 +980,7 @@ const styles = StyleSheet.create({
     borderRadius: 15,
     borderWidth: 1,
     borderColor: '#EDF0F5',
+    ...glassSurface,
   },
   descriptionText: {
     fontSize: 12,
@@ -989,6 +997,7 @@ const styles = StyleSheet.create({
     borderColor: '#EDF0F5',
     overflow: 'hidden',
     width: 170,
+    ...glassSurface,
   },
   photoImage: {
     width: 170,
@@ -996,7 +1005,7 @@ const styles = StyleSheet.create({
     backgroundColor: '#EAF1FB',
   },
   photoCaption: {
-    fontSize: 9,
+    fontSize: 10,
     fontWeight: '800',
     color: '#64748B',
     letterSpacing: 1,
@@ -1025,6 +1034,7 @@ const styles = StyleSheet.create({
     borderColor: '#EDF0F5',
     padding: 17,
     paddingBottom: 7,
+    ...glassSurface,
   },
   timelineRow: {
     flexDirection: 'row',
@@ -1093,7 +1103,7 @@ const styles = StyleSheet.create({
     borderRadius: 6,
   },
   currentTagText: {
-    fontSize: 7,
+    fontSize: 9,
     fontWeight: '800',
     color: '#2878E5',
     letterSpacing: 0.6,
@@ -1104,6 +1114,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 20,
     paddingVertical: 14,
     marginTop: 22,
+    ...primaryGradient,
   },
   primaryButtonText: {
     color: '#FFFFFF',
@@ -1125,7 +1136,7 @@ const styles = StyleSheet.create({
   },
   footer: {
     color: '#A3ADBA',
-    fontSize: 9,
+    fontSize: 10,
     fontWeight: '700',
     letterSpacing: 2,
     textAlign: 'center',

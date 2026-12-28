@@ -7,11 +7,13 @@ import {
   ScrollView,
   StatusBar,
   StyleSheet,
-  Text,
-  TouchableOpacity,
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { Touchable as TouchableOpacity } from '@/components/ui/touchable';
+import { AppText as Text } from '@/components/ui/app-text';
+import { glassSurface, heroGradient, screenBackground } from '@/components/ui/glass';
+import { FadeIn } from '@/components/ui/fade-in';
 
 const quickServices = [
   {
@@ -53,6 +55,7 @@ export default function StudentHomeScreen() {
     <SafeAreaView style={styles.safeArea} edges={['top']}>
       <StatusBar barStyle="dark-content" />
 
+      <FadeIn style={{ flex: 1 }}>
       <ScrollView
         showsVerticalScrollIndicator={false}
         contentContainerStyle={styles.content}
@@ -376,6 +379,7 @@ export default function StudentHomeScreen() {
           </Text>
         </View>
       </ScrollView>
+      </FadeIn>
     </SafeAreaView>
   );
 }
@@ -386,6 +390,7 @@ const styles = StyleSheet.create({
   safeArea: {
     flex: 1,
     backgroundColor: '#F5F7FB',
+    ...screenBackground,
   },
   content: {
     paddingHorizontal: 20,
@@ -421,7 +426,7 @@ const styles = StyleSheet.create({
   },
   brandSub: {
     color: '#8995A6',
-    fontSize: 7,
+    fontSize: 9,
     letterSpacing: 2.4,
     marginTop: 3,
   },
@@ -453,6 +458,7 @@ const styles = StyleSheet.create({
     paddingTop: 22,
     overflow: 'hidden',
     marginBottom: 30,
+    ...heroGradient,
   },
   heroTop: {
     flexDirection: 'row',
@@ -472,7 +478,7 @@ const styles = StyleSheet.create({
   },
   heroEyebrowText: {
     color: '#DCE7F8',
-    fontSize: 9,
+    fontSize: 10,
     fontWeight: '700',
     letterSpacing: 1.3,
   },
@@ -558,7 +564,7 @@ const styles = StyleSheet.create({
   },
   heroFooterText: {
     color: '#C0CDE0',
-    fontSize: 7,
+    fontSize: 9,
     fontWeight: '700',
     letterSpacing: 1,
   },
@@ -610,7 +616,7 @@ const styles = StyleSheet.create({
   },
   quickLabel: {
     color: '#33435B',
-    fontSize: 9,
+    fontSize: 10,
     fontWeight: '700',
     textAlign: 'center',
     marginTop: 9,
@@ -624,6 +630,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     marginBottom: 31,
+    ...heroGradient,
   },
   requestIcon: {
     width: 52,
@@ -703,7 +710,7 @@ const styles = StyleSheet.create({
   },
   hubSubtitle: {
     color: '#718096',
-    fontSize: 9,
+    fontSize: 10,
     lineHeight: 14,
     marginTop: 5,
   },
@@ -720,6 +727,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     marginTop: 13,
+    ...glassSurface,
   },
   helpIcon: {
     width: 43,
@@ -740,7 +748,7 @@ const styles = StyleSheet.create({
   },
   helpSubtitle: {
     color: '#8995A6',
-    fontSize: 9,
+    fontSize: 10,
     marginTop: 4,
   },
 
@@ -756,6 +764,7 @@ const styles = StyleSheet.create({
     padding: 14,
     flexDirection: 'row',
     alignItems: 'center',
+    ...glassSurface,
   },
   activityIcon: {
     width: 48,
@@ -776,7 +785,7 @@ const styles = StyleSheet.create({
   },
   activitySubtitle: {
     color: '#8995A6',
-    fontSize: 9,
+    fontSize: 10,
     lineHeight: 15,
     marginTop: 5,
   },
@@ -801,7 +810,7 @@ const styles = StyleSheet.create({
   },
   footerCaption: {
     color: '#A1AAB8',
-    fontSize: 8,
+    fontSize: 10,
     letterSpacing: 1.5,
     marginTop: 7,
   },
