@@ -1,3 +1,4 @@
+import KeyboardSheetModal from '@/components/keyboard-sheet-modal';
 import {
   formatLocation,
   formatShortId,
@@ -8,6 +9,7 @@ import {
   type OperationalRequest,
   type RawRequestStatus,
 } from '@/lib/operations';
+import { toFriendlyError } from '@/lib/ui-helpers';
 import { Ionicons } from '@expo/vector-icons';
 import * as ImagePicker from 'expo-image-picker';
 import { useEffect, useMemo, useState } from 'react';
@@ -15,7 +17,6 @@ import {
   ActivityIndicator,
   Alert,
   Image,
-  Modal,
   RefreshControl,
   ScrollView,
   StatusBar,
@@ -25,7 +26,10 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import {
+  SafeAreaView,
+  useSafeAreaInsets,
+} from 'react-native-safe-area-context';
 
 const FILTERS = [
   'All',
@@ -96,6 +100,7 @@ function getStatusStyle(status: RawRequestStatus) {
 }
 
 export default function ActiveJobsScreen() {
+  const insets = useSafeAreaInsets();
   const [jobs, setJobs] = useState<OperationalRequest[]>([]);
   const [filter, setFilter] = useState<StatusFilter>('All');
   const [loading, setLoading] = useState(true);
@@ -109,6 +114,7 @@ export default function ActiveJobsScreen() {
   const [progressNote, setProgressNote] = useState('');
   const [afterPhoto, setAfterPhoto] =
     useState<ImagePicker.ImagePickerAsset | null>(null);
+  const [modalError, setModalError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
   useEffect(() => {
@@ -124,9 +130,7 @@ export default function ActiveJobsScreen() {
       } catch (err) {
         if (!cancelled) {
           setError(
-            err instanceof Error
-              ? err.message
-              : 'Unable to load assigned jobs.'
+            toFriendlyError(err, 'Unable to load assigned jobs right now.')
           );
         }
       } finally {
@@ -154,9 +158,7 @@ export default function ActiveJobsScreen() {
       setJobs(result.requests);
       setError(null);
     } catch (err) {
-      setError(
-        err instanceof Error ? err.message : 'Unable to load assigned jobs.'
-      );
+      setError(toFriendlyError(err, 'Unable to load assigned jobs right now.'));
     } finally {
       setRefreshing(false);
       setLoading(false);
@@ -196,6 +198,7 @@ export default function ActiveJobsScreen() {
     setPendingAction({ job, targetStatus });
     setProgressNote('');
     setAfterPhoto(null);
+    setModalError(null);
   };
 
   const closeActionModal = () => {
@@ -203,6 +206,7 @@ export default function ActiveJobsScreen() {
     setPendingAction(null);
     setProgressNote('');
     setAfterPhoto(null);
+    setModalError(null);
   };
 
   const handlePickAfterPhoto = async (source: 'camera' | 'library') => {
@@ -238,12 +242,13 @@ export default function ActiveJobsScreen() {
       if (result.canceled || !result.assets.length) return;
       const asset = result.assets[0];
       if (!asset.base64) {
-        Alert.alert('Photo error', 'Could not read image data. Try again.');
+        setModalError('Could not read image data. Try selecting another photo.');
         return;
       }
       setAfterPhoto(asset);
+      setModalError(null);
     } catch {
-      Alert.alert('Photo error', 'Could not capture completion photo.');
+      setModalError('Could not capture completion photo. Please try again.');
     }
   };
 
@@ -254,13 +259,13 @@ export default function ActiveJobsScreen() {
       pendingAction.targetStatus === 'awaiting_confirmation';
 
     if (requiresPhoto && !afterPhoto?.base64) {
-      Alert.alert(
-        'After-photo required',
-        'Please attach a completion photo before submitting for student confirmation.'
+      setModalError(
+        'Attach a completion photo before submitting for student confirmation.'
       );
       return;
     }
 
+    setModalError(null);
     setSubmitting(true);
     try {
       if (requiresPhoto && afterPhoto?.base64) {
@@ -284,9 +289,8 @@ export default function ActiveJobsScreen() {
       setAfterPhoto(null);
       await reloadJobs(true);
     } catch (err) {
-      Alert.alert(
-        'Update failed',
-        err instanceof Error ? err.message : 'Could not update job status.'
+      setModalError(
+        toFriendlyError(err, 'Could not update job status. Please retry.')
       );
     } finally {
       setSubmitting(false);
@@ -304,7 +308,10 @@ export default function ActiveJobsScreen() {
 
         <ScrollView
           showsVerticalScrollIndicator={false}
-          contentContainerStyle={styles.container}
+          contentContainerStyle={[
+            styles.container,
+            { paddingBottom: Math.max(insets.bottom, 16) + 88 },
+          ]}
           refreshControl={
             <RefreshControl
               refreshing={refreshing}
@@ -329,7 +336,7 @@ export default function ActiveJobsScreen() {
 
           <View style={styles.summaryCard}>
             <View style={styles.summaryTop}>
-              <View>
+              <View style={styles.flexOne}>
                 <Text style={styles.summaryLabel}>ASSIGNED SERVICE JOBS</Text>
                 <Text style={styles.summaryNumber}>{counts.all}</Text>
                 <Text style={styles.summaryCaption}>
@@ -434,8 +441,10 @@ export default function ActiveJobsScreen() {
                     </View>
 
                     <View style={styles.jobInfo}>
-                      <Text style={styles.jobTitle}>{job.title}</Text>
-                      <Text style={styles.jobId}>
+                      <Text style={styles.jobTitle} numberOfLines={2}>
+                        {job.title}
+                      </Text>
+                      <Text style={styles.jobId} numberOfLines={1}>
                         {`${formatShortId(job.id)} \u00B7 ${job.serviceName}`}
                       </Text>
                     </View>
@@ -446,7 +455,9 @@ export default function ActiveJobsScreen() {
                         { backgroundColor: status.backgroundColor },
                       ]}
                     >
-                      <Text style={[styles.statusText, { color: status.color }]}>
+                      <Text
+                        style={[styles.statusText, { color: status.color }]}
+                      >
                         {job.statusLabel}
                       </Text>
                     </View>
@@ -456,7 +467,9 @@ export default function ActiveJobsScreen() {
 
                   <View style={styles.detailRow}>
                     <Ionicons name="person-outline" size={16} color="#8A97A8" />
-                    <Text style={styles.detailText}>{job.studentName}</Text>
+                    <Text style={styles.detailText} numberOfLines={1}>
+                      {job.studentName}
+                    </Text>
                   </View>
 
                   <View style={styles.detailRow}>
@@ -465,7 +478,7 @@ export default function ActiveJobsScreen() {
                       size={16}
                       color="#8A97A8"
                     />
-                    <Text style={styles.detailText}>
+                    <Text style={styles.detailText} numberOfLines={1}>
                       {formatLocation(job.building, job.room)}
                     </Text>
                   </View>
@@ -476,7 +489,7 @@ export default function ActiveJobsScreen() {
                       size={16}
                       color="#8A97A8"
                     />
-                    <Text style={styles.detailText}>
+                    <Text style={styles.detailText} numberOfLines={1}>
                       {formatTimestamp(job.createdAt)}
                     </Text>
                   </View>
@@ -528,151 +541,141 @@ export default function ActiveJobsScreen() {
               <Text style={styles.emptySubtitle}>
                 There are no assigned jobs under this status.
               </Text>
+              {filter !== 'All' ? (
+                <TouchableOpacity
+                  style={styles.retryButton}
+                  onPress={() => setFilter('All')}
+                >
+                  <Text style={styles.retryText}>Show all jobs</Text>
+                </TouchableOpacity>
+              ) : null}
             </View>
           )}
-
-          <Text style={styles.footer}>POWERED BY REZARK CAMPUS</Text>
         </ScrollView>
       </SafeAreaView>
 
-      <Modal
+      <KeyboardSheetModal
         visible={pendingAction !== null}
-        animationType="slide"
-        transparent
-        onRequestClose={closeActionModal}
+        eyebrow={isCompletionModal ? 'COMPLETION PROOF' : 'JOB STATUS UPDATE'}
+        eyebrowColor={isCompletionModal ? '#159B68' : '#216BD0'}
+        title={
+          isCompletionModal
+            ? 'Submit for student confirmation'
+            : 'Start service work'
+        }
+        onClose={closeActionModal}
+        closeDisabled={submitting}
       >
-        <View style={styles.modalBackdrop}>
-          <View style={styles.modalCard}>
-            <Text style={styles.modalTitle}>
-              {isCompletionModal
-                ? 'Submit for student confirmation'
-                : 'Start service work'}
+        <Text style={styles.modalSubtitle}>
+          {pendingAction
+            ? `${formatShortId(pendingAction.job.id)} \u00B7 ${pendingAction.job.title}`
+            : ''}
+        </Text>
+
+        {isCompletionModal ? (
+          <View style={styles.proofBlock}>
+            <Text style={styles.proofLabel}>
+              COMPLETION PROOF PHOTO (REQUIRED) *
             </Text>
-            <Text style={styles.modalSubtitle}>
-              {pendingAction
-                ? `${formatShortId(pendingAction.job.id)} \u00B7 ${pendingAction.job.title}`
-                : ''}
-            </Text>
 
-            {isCompletionModal ? (
-              <View style={styles.proofBlock}>
-                <Text style={styles.proofLabel}>
-                  COMPLETION PROOF PHOTO (REQUIRED) *
-                </Text>
-
-                {afterPhoto ? (
-                  <View style={styles.proofPreviewWrap}>
-                    <Image
-                      source={{ uri: afterPhoto.uri }}
-                      style={styles.proofPreview}
-                      resizeMode="cover"
-                    />
-                    <TouchableOpacity
-                      style={styles.removePhotoBtn}
-                      onPress={() => setAfterPhoto(null)}
-                      disabled={submitting}
-                    >
-                      <Text style={styles.removePhotoText}>Change photo</Text>
-                    </TouchableOpacity>
-                  </View>
-                ) : (
-                  <View style={styles.photoPickerRow}>
-                    <TouchableOpacity
-                      style={styles.photoPickerBtn}
-                      onPress={() => void handlePickAfterPhoto('camera')}
-                      disabled={submitting}
-                    >
-                      <Ionicons
-                        name="camera-outline"
-                        size={18}
-                        color="#216BD0"
-                      />
-                      <Text style={styles.photoPickerText}>Take photo</Text>
-                    </TouchableOpacity>
-
-                    <TouchableOpacity
-                      style={styles.photoPickerBtn}
-                      onPress={() => void handlePickAfterPhoto('library')}
-                      disabled={submitting}
-                    >
-                      <Ionicons
-                        name="image-outline"
-                        size={18}
-                        color="#216BD0"
-                      />
-                      <Text style={styles.photoPickerText}>From gallery</Text>
-                    </TouchableOpacity>
-                  </View>
-                )}
+            {afterPhoto ? (
+              <View style={styles.proofPreviewWrap}>
+                <Image
+                  source={{ uri: afterPhoto.uri }}
+                  style={styles.proofPreview}
+                  resizeMode="cover"
+                />
+                <TouchableOpacity
+                  style={styles.removePhotoBtn}
+                  onPress={() => setAfterPhoto(null)}
+                  disabled={submitting}
+                >
+                  <Text style={styles.removePhotoText}>Change photo</Text>
+                </TouchableOpacity>
               </View>
-            ) : null}
+            ) : (
+              <View style={styles.photoPickerRow}>
+                <TouchableOpacity
+                  style={styles.photoPickerBtn}
+                  onPress={() => void handlePickAfterPhoto('camera')}
+                  disabled={submitting}
+                >
+                  <Ionicons name="camera-outline" size={18} color="#216BD0" />
+                  <Text style={styles.photoPickerText}>Take photo</Text>
+                </TouchableOpacity>
 
-            <TextInput
-              style={styles.noteInput}
-              placeholder={
-                isCompletionModal
-                  ? 'Describe what was fixed for the student and operator...'
-                  : 'Optional note (e.g., arrived at block, inspecting fault)...'
-              }
-              placeholderTextColor="#9AA5B4"
-              value={progressNote}
-              onChangeText={setProgressNote}
-              multiline
-              editable={!submitting}
-            />
-
-            <View style={styles.modalActions}>
-              <TouchableOpacity
-                style={styles.cancelModalButton}
-                onPress={closeActionModal}
-                disabled={submitting}
-              >
-                <Text style={styles.cancelModalText}>Cancel</Text>
-              </TouchableOpacity>
-
-              <TouchableOpacity
-                style={[
-                  styles.confirmModalButton,
-                  !canConfirm && styles.disabledButton,
-                ]}
-                onPress={() => void confirmTransition()}
-                disabled={!canConfirm}
-              >
-                {submitting ? (
-                  <ActivityIndicator color="#FFFFFF" size="small" />
-                ) : (
-                  <Text style={styles.confirmModalText}>
-                    {isCompletionModal ? 'Upload & Submit' : 'Confirm Update'}
-                  </Text>
-                )}
-              </TouchableOpacity>
-            </View>
+                <TouchableOpacity
+                  style={styles.photoPickerBtn}
+                  onPress={() => void handlePickAfterPhoto('library')}
+                  disabled={submitting}
+                >
+                  <Ionicons name="image-outline" size={18} color="#216BD0" />
+                  <Text style={styles.photoPickerText}>From gallery</Text>
+                </TouchableOpacity>
+              </View>
+            )}
           </View>
+        ) : null}
+
+        <TextInput
+          style={styles.noteInput}
+          placeholder={
+            isCompletionModal
+              ? 'Describe what was fixed for the student and operator...'
+              : 'Optional note (e.g., arrived at block, inspecting fault)...'
+          }
+          placeholderTextColor="#9AA5B4"
+          value={progressNote}
+          onChangeText={setProgressNote}
+          multiline
+          editable={!submitting}
+        />
+
+        {modalError ? <Text style={styles.modalError}>{modalError}</Text> : null}
+
+        <View style={styles.modalActions}>
+          <TouchableOpacity
+            style={styles.cancelModalButton}
+            onPress={closeActionModal}
+            disabled={submitting}
+          >
+            <Text style={styles.cancelModalText}>Cancel</Text>
+          </TouchableOpacity>
+
+          <TouchableOpacity
+            style={[
+              styles.confirmModalButton,
+              !canConfirm && styles.disabledButton,
+            ]}
+            onPress={() => void confirmTransition()}
+            disabled={!canConfirm}
+          >
+            {submitting ? (
+              <ActivityIndicator color="#FFFFFF" size="small" />
+            ) : (
+              <Text style={styles.confirmModalText}>
+                {isCompletionModal ? 'Upload & Submit' : 'Confirm Update'}
+              </Text>
+            )}
+          </TouchableOpacity>
         </View>
-      </Modal>
+      </KeyboardSheetModal>
     </>
   );
 }
 
 const styles = StyleSheet.create({
-  safeArea: {
-    flex: 1,
-    backgroundColor: '#F7F9FC',
-  },
-  container: {
-    paddingHorizontal: 20,
-    paddingTop: 15,
-    paddingBottom: 35,
-  },
+  safeArea: { flex: 1, backgroundColor: '#F7F9FC' },
+  flexOne: { flex: 1 },
+  container: { paddingHorizontal: 20, paddingTop: 15 },
   header: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
+    gap: 12,
     marginBottom: 22,
   },
-  headerText: {
-    flex: 1,
-  },
+  headerText: { flex: 1 },
   eyebrow: {
     color: '#2878E5',
     fontSize: 9,
@@ -680,16 +683,8 @@ const styles = StyleSheet.create({
     letterSpacing: 1.6,
     marginBottom: 7,
   },
-  heading: {
-    color: '#17253C',
-    fontSize: 27,
-    fontWeight: '800',
-  },
-  subtitle: {
-    color: '#8995A6',
-    fontSize: 12,
-    marginTop: 6,
-  },
+  heading: { color: '#17253C', fontSize: 27, fontWeight: '800' },
+  subtitle: { color: '#8995A6', fontSize: 12, marginTop: 6 },
   headerIcon: {
     width: 46,
     height: 46,
@@ -698,15 +693,12 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  summaryCard: {
-    backgroundColor: '#216BD0',
-    borderRadius: 20,
-    padding: 19,
-  },
+  summaryCard: { backgroundColor: '#216BD0', borderRadius: 20, padding: 19 },
   summaryTop: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
+    gap: 12,
   },
   summaryLabel: {
     color: '#D8E8FF',
@@ -720,11 +712,7 @@ const styles = StyleSheet.create({
     fontWeight: '800',
     marginTop: 5,
   },
-  summaryCaption: {
-    color: '#E0EDFF',
-    fontSize: 10,
-    marginTop: 3,
-  },
+  summaryCaption: { color: '#E0EDFF', fontSize: 11, marginTop: 3 },
   summaryIcon: {
     width: 49,
     height: 49,
@@ -738,20 +726,9 @@ const styles = StyleSheet.create({
     backgroundColor: '#FFFFFF35',
     marginVertical: 16,
   },
-  summaryStats: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-  },
-  statNumber: {
-    color: '#FFFFFF',
-    fontSize: 18,
-    fontWeight: '800',
-  },
-  statLabel: {
-    color: '#D8E8FF',
-    fontSize: 10,
-    marginTop: 3,
-  },
+  summaryStats: { flexDirection: 'row', justifyContent: 'space-between' },
+  statNumber: { color: '#FFFFFF', fontSize: 18, fontWeight: '800' },
+  statLabel: { color: '#D8E8FF', fontSize: 10, marginTop: 3 },
   sectionHeader: {
     flexDirection: 'row',
     justifyContent: 'space-between',
@@ -759,41 +736,26 @@ const styles = StyleSheet.create({
     marginTop: 26,
     marginBottom: 13,
   },
-  sectionTitle: {
-    color: '#17253C',
-    fontSize: 16,
-    fontWeight: '800',
-  },
+  sectionTitle: { color: '#17253C', fontSize: 16, fontWeight: '800' },
   sectionCaption: {
     color: '#9AA6B5',
     fontSize: 8,
     fontWeight: '800',
     letterSpacing: 1,
   },
-  filterList: {
-    gap: 8,
-    paddingBottom: 4,
-  },
+  filterList: { gap: 8, paddingBottom: 4 },
   filterChip: {
     paddingHorizontal: 15,
-    paddingVertical: 10,
+    minHeight: 40,
+    justifyContent: 'center',
     borderRadius: 20,
     backgroundColor: '#FFFFFF',
     borderWidth: 1,
     borderColor: '#E9EDF3',
   },
-  activeFilterChip: {
-    backgroundColor: '#216BD0',
-    borderColor: '#216BD0',
-  },
-  filterText: {
-    color: '#64738A',
-    fontSize: 11,
-    fontWeight: '700',
-  },
-  activeFilterText: {
-    color: '#FFFFFF',
-  },
+  activeFilterChip: { backgroundColor: '#216BD0', borderColor: '#216BD0' },
+  filterText: { color: '#64738A', fontSize: 11, fontWeight: '700' },
+  activeFilterText: { color: '#FFFFFF' },
   listHeader: {
     flexDirection: 'row',
     justifyContent: 'space-between',
@@ -801,10 +763,7 @@ const styles = StyleSheet.create({
     marginTop: 23,
     marginBottom: 13,
   },
-  countText: {
-    color: '#8995A6',
-    fontSize: 11,
-  },
+  countText: { color: '#8995A6', fontSize: 11 },
   jobCard: {
     backgroundColor: '#FFFFFF',
     borderWidth: 1,
@@ -813,11 +772,7 @@ const styles = StyleSheet.create({
     padding: 15,
     marginBottom: 13,
   },
-  jobTop: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-  },
+  jobTop: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   jobIcon: {
     width: 43,
     height: 43,
@@ -826,53 +781,33 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  jobInfo: {
-    flex: 1,
-  },
-  jobTitle: {
-    color: '#26364F',
-    fontSize: 13,
-    fontWeight: '800',
-  },
-  jobId: {
-    color: '#A0ABBA',
-    fontSize: 9,
-    marginTop: 4,
-  },
-  statusBadge: {
-    paddingHorizontal: 9,
-    paddingVertical: 7,
-    borderRadius: 8,
-  },
-  statusText: {
-    fontSize: 9,
-    fontWeight: '800',
-  },
+  jobInfo: { flex: 1 },
+  jobTitle: { color: '#26364F', fontSize: 13, fontWeight: '800' },
+  jobId: { color: '#A0ABBA', fontSize: 10, marginTop: 3 },
+  statusBadge: { paddingHorizontal: 9, paddingVertical: 6, borderRadius: 8 },
+  statusText: { fontSize: 9, fontWeight: '800' },
   description: {
     color: '#66758A',
-    fontSize: 11,
+    fontSize: 12,
     lineHeight: 18,
-    marginTop: 15,
-    marginBottom: 9,
+    marginTop: 14,
+    marginBottom: 8,
   },
   detailRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
-    marginTop: 8,
+    marginTop: 7,
   },
-  detailText: {
-    color: '#7C899B',
-    fontSize: 10,
-  },
+  detailText: { flex: 1, color: '#7C899B', fontSize: 11 },
   jobFooter: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 9,
     borderTopWidth: 1,
     borderTopColor: '#EDF0F5',
-    marginTop: 15,
-    paddingTop: 13,
+    marginTop: 14,
+    paddingTop: 12,
   },
   statusIcon: {
     width: 29,
@@ -883,7 +818,7 @@ const styles = StyleSheet.create({
   },
   footerStatus: {
     color: '#66758A',
-    fontSize: 10,
+    fontSize: 11,
     fontWeight: '600',
     flex: 1,
   },
@@ -891,21 +826,19 @@ const styles = StyleSheet.create({
     marginTop: 14,
     backgroundColor: '#216BD0',
     borderRadius: 11,
-    paddingVertical: 12,
+    minHeight: 46,
+    justifyContent: 'center',
     alignItems: 'center',
   },
   completeButton: {
     marginTop: 14,
     backgroundColor: '#159B68',
     borderRadius: 11,
-    paddingVertical: 12,
+    minHeight: 46,
+    justifyContent: 'center',
     alignItems: 'center',
   },
-  actionButtonText: {
-    color: '#FFFFFF',
-    fontSize: 12,
-    fontWeight: '800',
-  },
+  actionButtonText: { color: '#FFFFFF', fontSize: 12, fontWeight: '800' },
   emptyState: {
     alignItems: 'center',
     padding: 30,
@@ -913,63 +846,31 @@ const styles = StyleSheet.create({
     borderRadius: 16,
     borderWidth: 1,
     borderColor: '#EDF0F5',
-    gap: 6,
+    gap: 8,
   },
   emptyTitle: {
     color: '#26364F',
     fontSize: 15,
     fontWeight: '800',
-    marginTop: 8,
+    marginTop: 4,
   },
   emptySubtitle: {
     color: '#8995A6',
-    fontSize: 11,
+    fontSize: 12,
     textAlign: 'center',
+    lineHeight: 18,
   },
   retryButton: {
     marginTop: 8,
     backgroundColor: '#216BD0',
     paddingHorizontal: 18,
-    paddingVertical: 10,
+    minHeight: 42,
+    justifyContent: 'center',
     borderRadius: 10,
   },
-  retryText: {
-    color: '#FFFFFF',
-    fontSize: 12,
-    fontWeight: '700',
-  },
-  footer: {
-    color: '#A3ADBA',
-    fontSize: 9,
-    letterSpacing: 1.5,
-    textAlign: 'center',
-    marginTop: 27,
-  },
-  modalBackdrop: {
-    flex: 1,
-    backgroundColor: 'rgba(15, 23, 42, 0.5)',
-    justifyContent: 'flex-end',
-  },
-  modalCard: {
-    backgroundColor: '#FFFFFF',
-    borderTopLeftRadius: 22,
-    borderTopRightRadius: 22,
-    padding: 20,
-  },
-  modalTitle: {
-    fontSize: 18,
-    fontWeight: '800',
-    color: '#17253C',
-  },
-  modalSubtitle: {
-    fontSize: 12,
-    color: '#64748B',
-    marginTop: 4,
-    marginBottom: 14,
-  },
-  proofBlock: {
-    marginBottom: 14,
-  },
+  retryText: { color: '#FFFFFF', fontSize: 12, fontWeight: '800' },
+  modalSubtitle: { fontSize: 12, color: '#64748B', marginBottom: 14 },
+  proofBlock: { marginBottom: 14 },
   proofLabel: {
     fontSize: 9,
     fontWeight: '800',
@@ -977,90 +878,69 @@ const styles = StyleSheet.create({
     letterSpacing: 1,
     marginBottom: 8,
   },
-  photoPickerRow: {
-    flexDirection: 'row',
-    gap: 10,
-  },
+  photoPickerRow: { flexDirection: 'row', gap: 10 },
   photoPickerBtn: {
     flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 6,
-    paddingVertical: 12,
+    minHeight: 46,
     borderRadius: 11,
     backgroundColor: '#EAF2FF',
     borderWidth: 1,
     borderColor: '#CFE1FC',
   },
-  photoPickerText: {
-    color: '#216BD0',
-    fontSize: 12,
-    fontWeight: '800',
-  },
+  photoPickerText: { color: '#216BD0', fontSize: 12, fontWeight: '800' },
   proofPreviewWrap: {
     borderRadius: 12,
     overflow: 'hidden',
     borderWidth: 1,
     borderColor: '#E2E8F0',
   },
-  proofPreview: {
-    width: '100%',
-    height: 150,
-    backgroundColor: '#E2E8F0',
-  },
+  proofPreview: { width: '100%', height: 150, backgroundColor: '#E2E8F0' },
   removePhotoBtn: {
-    paddingVertical: 9,
+    minHeight: 42,
+    justifyContent: 'center',
     alignItems: 'center',
     backgroundColor: '#F8FAFC',
   },
-  removePhotoText: {
-    color: '#D34E4E',
-    fontSize: 11,
-    fontWeight: '800',
-  },
+  removePhotoText: { color: '#D34E4E', fontSize: 12, fontWeight: '800' },
   noteInput: {
     backgroundColor: '#F5F7FB',
     borderWidth: 1,
     borderColor: '#E2E8F0',
     borderRadius: 12,
     padding: 12,
-    minHeight: 80,
+    minHeight: 84,
     textAlignVertical: 'top',
     fontSize: 13,
     color: '#17253C',
   },
-  modalActions: {
-    flexDirection: 'row',
-    gap: 10,
-    marginTop: 16,
-    marginBottom: 8,
+  modalError: {
+    color: '#D34E4E',
+    fontSize: 12,
+    fontWeight: '700',
+    marginTop: 10,
   },
+  modalActions: { flexDirection: 'row', gap: 10, marginTop: 16 },
   cancelModalButton: {
     flex: 1,
     backgroundColor: '#EEF2F7',
-    paddingVertical: 13,
+    minHeight: 46,
+    justifyContent: 'center',
     borderRadius: 12,
     alignItems: 'center',
   },
-  cancelModalText: {
-    color: '#475569',
-    fontSize: 13,
-    fontWeight: '700',
-  },
+  cancelModalText: { color: '#475569', fontSize: 13, fontWeight: '700' },
   confirmModalButton: {
     flex: 1,
     backgroundColor: '#216BD0',
-    paddingVertical: 13,
+    minHeight: 46,
+    justifyContent: 'center',
     borderRadius: 12,
     alignItems: 'center',
   },
-  confirmModalText: {
-    color: '#FFFFFF',
-    fontSize: 13,
-    fontWeight: '800',
-  },
-  disabledButton: {
-    opacity: 0.45,
-  },
+  confirmModalText: { color: '#FFFFFF', fontSize: 13, fontWeight: '800' },
+  disabledButton: { opacity: 0.45 },
 });

@@ -1,34 +1,43 @@
-import { formatTimestamp } from '@/lib/operations';
+import KeyboardSheetModal from '@/components/keyboard-sheet-modal';
+import { formatShortId, formatTimestamp } from '@/lib/operations';
 import {
+  getActiveCampusStudents,
   getHostelOutpassesForReview,
   getNightRollExceptions,
   logNightRollException,
   resolveNightRollException,
   transitionHostelOutpass,
+  type CampusStudentOption,
   type HostelOutpassRecord,
   type NightRollExceptionRecord,
 } from '@/lib/safety-and-hostel';
+import { TAP_HIT_SLOP, toFriendlyError } from '@/lib/ui-helpers';
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
-  Modal,
   RefreshControl,
   ScrollView,
+  StatusBar,
   StyleSheet,
   Text,
   TextInput,
   TouchableOpacity,
   View,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import {
+  SafeAreaView,
+  useSafeAreaInsets,
+} from 'react-native-safe-area-context';
 
 export default function HostelOperationsScreen() {
+  const insets = useSafeAreaInsets();
   const [tab, setTab] = useState<'outpasses' | 'roll'>('outpasses');
   const [outpasses, setOutpasses] = useState<HostelOutpassRecord[]>([]);
   const [exceptions, setExceptions] = useState<NightRollExceptionRecord[]>([]);
+  const [students, setStudents] = useState<CampusStudentOption[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -42,6 +51,7 @@ export default function HostelOperationsScreen() {
     'missing_return' | 'unlogged_absence' | 'late_check_in'
   >('missing_return');
   const [notes, setNotes] = useState('');
+  const [formError, setFormError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
   const loadData = useCallback(async (isRefresh = false) => {
@@ -52,18 +62,18 @@ export default function HostelOperationsScreen() {
     }
 
     try {
-      const [passRows, rollRows] = await Promise.all([
+      const [passRows, rollRows, rosterRows] = await Promise.all([
         getHostelOutpassesForReview(),
         getNightRollExceptions(),
+        getActiveCampusStudents().catch(() => [] as CampusStudentOption[]),
       ]);
       setOutpasses(passRows);
       setExceptions(rollRows);
+      setStudents(rosterRows);
       setError(null);
     } catch (err) {
       setError(
-        err instanceof Error
-          ? err.message
-          : 'Unable to load hostel operations.'
+        toFriendlyError(err, 'Unable to load hostel operations right now.')
       );
     } finally {
       setLoading(false);
@@ -75,20 +85,20 @@ export default function HostelOperationsScreen() {
     let active = true;
     const run = async () => {
       try {
-        const [passRows, rollRows] = await Promise.all([
+        const [passRows, rollRows, rosterRows] = await Promise.all([
           getHostelOutpassesForReview(),
           getNightRollExceptions(),
+          getActiveCampusStudents().catch(() => [] as CampusStudentOption[]),
         ]);
         if (!active) return;
         setOutpasses(passRows);
         setExceptions(rollRows);
+        setStudents(rosterRows);
         setError(null);
       } catch (err) {
         if (!active) return;
         setError(
-          err instanceof Error
-            ? err.message
-            : 'Unable to load hostel operations.'
+          toFriendlyError(err, 'Unable to load hostel operations right now.')
         );
       } finally {
         if (active) setLoading(false);
@@ -100,7 +110,7 @@ export default function HostelOperationsScreen() {
     };
   }, []);
 
-  const handleOutpassAction = async (
+  const executeOutpassAction = async (
     id: string,
     status: 'approved' | 'rejected' | 'checked_out' | 'returned'
   ) => {
@@ -111,14 +121,42 @@ export default function HostelOperationsScreen() {
     } catch (err) {
       Alert.alert(
         'Action failed',
-        err instanceof Error ? err.message : 'Could not update outpass.'
+        toFriendlyError(err, 'Could not update outpass status.')
       );
     } finally {
       setBusyId(null);
     }
   };
 
+  const handleOutpassAction = (
+    passItem: HostelOutpassRecord,
+    status: 'approved' | 'rejected' | 'checked_out' | 'returned'
+  ) => {
+    if (status === 'rejected') {
+      Alert.alert(
+        'Reject outpass request?',
+        `Reject the ${passItem.pass_type.replace('_', ' ')} request for ${passItem.hostel_block}, Room ${passItem.room}?`,
+        [
+          { text: 'Cancel', style: 'cancel' },
+          {
+            text: 'Reject',
+            style: 'destructive',
+            onPress: () => void executeOutpassAction(passItem.id, 'rejected'),
+          },
+        ]
+      );
+      return;
+    }
+    void executeOutpassAction(passItem.id, status);
+  };
+
   const handleLogException = async () => {
+    if (!studentId.trim() || !block.trim() || !room.trim()) {
+      setFormError('Select a student and enter hostel block and room number.');
+      return;
+    }
+
+    setFormError(null);
     setSaving(true);
     try {
       await logNightRollException({
@@ -135,9 +173,8 @@ export default function HostelOperationsScreen() {
       setNotes('');
       await loadData(true);
     } catch (err) {
-      Alert.alert(
-        'Log failed',
-        err instanceof Error ? err.message : 'Could not record exception.'
+      setFormError(
+        toFriendlyError(err, 'Could not record night-roll exception.')
       );
     } finally {
       setSaving(false);
@@ -152,7 +189,7 @@ export default function HostelOperationsScreen() {
     } catch (err) {
       Alert.alert(
         'Resolve failed',
-        err instanceof Error ? err.message : 'Could not resolve exception.'
+        toFriendlyError(err, 'Could not resolve exception.')
       );
     } finally {
       setBusyId(null);
@@ -165,14 +202,26 @@ export default function HostelOperationsScreen() {
   return (
     <>
       <SafeAreaView style={styles.safeArea} edges={['top']}>
+        <StatusBar barStyle="dark-content" />
+
         <View style={styles.topBar}>
-          <TouchableOpacity onPress={() => router.back()} style={styles.iconBtn}>
+          <TouchableOpacity
+            onPress={() => router.back()}
+            style={styles.iconBtn}
+            hitSlop={TAP_HIT_SLOP}
+          >
             <Ionicons name="arrow-back" size={22} color="#172B4D" />
           </TouchableOpacity>
-          <Text style={styles.topTitle}>Hostel Outpass &amp; Night Roll</Text>
+          <Text style={styles.topTitle} numberOfLines={1}>
+            Hostel Outpass &amp; Night Roll
+          </Text>
           <TouchableOpacity
             style={styles.addBtn}
-            onPress={() => setRollModalOpen(true)}
+            hitSlop={TAP_HIT_SLOP}
+            onPress={() => {
+              setFormError(null);
+              setRollModalOpen(true);
+            }}
           >
             <Ionicons name="alert-outline" size={16} color="#FFFFFF" />
             <Text style={styles.addBtnText}>Log Roll</Text>
@@ -180,7 +229,10 @@ export default function HostelOperationsScreen() {
         </View>
 
         <ScrollView
-          contentContainerStyle={styles.content}
+          contentContainerStyle={[
+            styles.content,
+            { paddingBottom: Math.max(insets.bottom, 16) + 32 },
+          ]}
           showsVerticalScrollIndicator={false}
           refreshControl={
             <RefreshControl
@@ -214,6 +266,7 @@ export default function HostelOperationsScreen() {
                   styles.segmentText,
                   tab === 'outpasses' && styles.segmentTextActive,
                 ]}
+                numberOfLines={1}
               >
                 Outpasses ({outpasses.length})
               </Text>
@@ -227,6 +280,7 @@ export default function HostelOperationsScreen() {
                   styles.segmentText,
                   tab === 'roll' && styles.segmentTextActive,
                 ]}
+                numberOfLines={1}
               >
                 Night Roll ({exceptions.length})
               </Text>
@@ -240,12 +294,20 @@ export default function HostelOperationsScreen() {
             </View>
           ) : error ? (
             <View style={styles.stateBox}>
+              <Ionicons name="alert-circle-outline" size={34} color="#D34E4E" />
               <Text style={styles.stateTitle}>Could not load queue</Text>
               <Text style={styles.stateText}>{error}</Text>
+              <TouchableOpacity
+                style={styles.ctaBtn}
+                onPress={() => void loadData(false)}
+              >
+                <Text style={styles.btnText}>Retry</Text>
+              </TouchableOpacity>
             </View>
           ) : tab === 'outpasses' ? (
             outpasses.length === 0 ? (
               <View style={styles.stateBox}>
+                <Ionicons name="id-card-outline" size={36} color="#94A3B8" />
                 <Text style={styles.stateTitle}>No outpass requests</Text>
                 <Text style={styles.stateText}>
                   Student leave and gate outpass requests will appear here.
@@ -257,7 +319,7 @@ export default function HostelOperationsScreen() {
                 return (
                   <View key={passItem.id} style={styles.card}>
                     <View style={styles.cardTop}>
-                      <Text style={styles.tag}>
+                      <Text style={styles.tag} numberOfLines={1}>
                         {passItem.pass_type.replace('_', ' ').toUpperCase()}
                       </Text>
                       <Text style={styles.statusText}>
@@ -282,7 +344,7 @@ export default function HostelOperationsScreen() {
                             style={[styles.approveBtn, isBusy && styles.disabled]}
                             disabled={isBusy}
                             onPress={() =>
-                              void handleOutpassAction(passItem.id, 'approved')
+                              handleOutpassAction(passItem, 'approved')
                             }
                           >
                             <Text style={styles.btnText}>Approve</Text>
@@ -291,7 +353,7 @@ export default function HostelOperationsScreen() {
                             style={[styles.rejectBtn, isBusy && styles.disabled]}
                             disabled={isBusy}
                             onPress={() =>
-                              void handleOutpassAction(passItem.id, 'rejected')
+                              handleOutpassAction(passItem, 'rejected')
                             }
                           >
                             <Text style={styles.rejectText}>Reject</Text>
@@ -302,7 +364,7 @@ export default function HostelOperationsScreen() {
                           style={[styles.approveBtn, isBusy && styles.disabled]}
                           disabled={isBusy}
                           onPress={() =>
-                            void handleOutpassAction(passItem.id, 'checked_out')
+                            handleOutpassAction(passItem, 'checked_out')
                           }
                         >
                           <Text style={styles.btnText}>Mark Gate Exit</Text>
@@ -312,7 +374,7 @@ export default function HostelOperationsScreen() {
                           style={[styles.approveBtn, isBusy && styles.disabled]}
                           disabled={isBusy}
                           onPress={() =>
-                            void handleOutpassAction(passItem.id, 'returned')
+                            handleOutpassAction(passItem, 'returned')
                           }
                         >
                           <Text style={styles.btnText}>Confirm Return</Text>
@@ -325,11 +387,21 @@ export default function HostelOperationsScreen() {
             )
           ) : exceptions.length === 0 ? (
             <View style={styles.stateBox}>
+              <Ionicons name="moon-outline" size={36} color="#94A3B8" />
               <Text style={styles.stateTitle}>No night-roll exceptions</Text>
               <Text style={styles.stateText}>
                 Missing returns and unlogged absences appear here for warden
                 follow-up.
               </Text>
+              <TouchableOpacity
+                style={styles.ctaBtn}
+                onPress={() => {
+                  setFormError(null);
+                  setRollModalOpen(true);
+                }}
+              >
+                <Text style={styles.btnText}>Log exception</Text>
+              </TouchableOpacity>
             </View>
           ) : (
             exceptions.map((ex) => {
@@ -337,7 +409,7 @@ export default function HostelOperationsScreen() {
               return (
                 <View key={ex.id} style={styles.card}>
                   <View style={styles.cardTop}>
-                    <Text style={styles.alertTag}>
+                    <Text style={styles.alertTag} numberOfLines={1}>
                       {ex.reason.replace('_', ' ').toUpperCase()}
                     </Text>
                     <Text style={styles.statusText}>
@@ -367,77 +439,126 @@ export default function HostelOperationsScreen() {
         </ScrollView>
       </SafeAreaView>
 
-      <Modal
+      <KeyboardSheetModal
         visible={rollModalOpen}
-        animationType="slide"
-        transparent
-        onRequestClose={() => { if (!saving) setRollModalOpen(false); }}
+        eyebrow="NIGHT ROLL ESCALATION"
+        eyebrowColor="#D34E4E"
+        title="Log Night-Roll Exception"
+        onClose={() => setRollModalOpen(false)}
+        closeDisabled={saving}
       >
-        <View style={styles.backdrop}>
-          <View style={styles.modalCard}>
-            <Text style={styles.modalTitle}>Log Night-Roll Exception</Text>
-            <TextInput
-              style={styles.input}
-              placeholder="Student Auth UUID"
-              placeholderTextColor="#9AA5B4"
-              value={studentId}
-              onChangeText={setStudentId}
-            />
-            <TextInput
-              style={styles.input}
-              placeholder="Hostel Block"
-              placeholderTextColor="#9AA5B4"
-              value={block}
-              onChangeText={setBlock}
-            />
-            <TextInput
-              style={styles.input}
-              placeholder="Room number"
-              placeholderTextColor="#9AA5B4"
-              value={room}
-              onChangeText={setRoom}
-            />
-            <View style={styles.chipRow}>
-              {(
-                [
-                  ['missing_return', 'Missing Return'],
-                  ['unlogged_absence', 'Unlogged'],
-                  ['late_check_in', 'Late Return'],
-                ] as const
-              ).map(([val, label]) => (
-                <TouchableOpacity
-                  key={val}
-                  style={[styles.chip, reason === val && styles.chipActive]}
-                  onPress={() => setReason(val)}
+        <View style={styles.modalFields}>
+          {students.length > 0 ? (
+            <>
+              <Text style={styles.fieldLabel}>SELECT RESIDENT STUDENT *</Text>
+              <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+                <View style={styles.chipRow}>
+                  {students.map((s) => {
+                    const selected = studentId === s.userId;
+                    return (
+                      <TouchableOpacity
+                        key={s.userId}
+                        style={[styles.chip, selected && styles.chipActive]}
+                        onPress={() => {
+                          setStudentId(s.userId);
+                          if (formError) setFormError(null);
+                        }}
+                      >
+                        <Text
+                          style={[
+                            styles.chipText,
+                            selected && styles.chipTextActive,
+                          ]}
+                        >
+                          {s.fullName} ({formatShortId(s.userId)})
+                        </Text>
+                      </TouchableOpacity>
+                    );
+                  })}
+                </View>
+              </ScrollView>
+            </>
+          ) : null}
+
+          <TextInput
+            style={styles.input}
+            placeholder={
+              students.length > 0
+                ? 'Selected Student ID (or paste UUID)'
+                : 'Student Auth UUID *'
+            }
+            placeholderTextColor="#9AA5B4"
+            value={studentId}
+            onChangeText={(t) => {
+              setStudentId(t);
+              if (formError) setFormError(null);
+            }}
+          />
+          <TextInput
+            style={styles.input}
+            placeholder="Hostel Block *"
+            placeholderTextColor="#9AA5B4"
+            value={block}
+            onChangeText={(t) => {
+              setBlock(t);
+              if (formError) setFormError(null);
+            }}
+          />
+          <TextInput
+            style={styles.input}
+            placeholder="Room number *"
+            placeholderTextColor="#9AA5B4"
+            value={room}
+            onChangeText={(t) => {
+              setRoom(t);
+              if (formError) setFormError(null);
+            }}
+          />
+          <View style={styles.chipRow}>
+            {(
+              [
+                ['missing_return', 'Missing Return'],
+                ['unlogged_absence', 'Unlogged'],
+                ['late_check_in', 'Late Return'],
+              ] as const
+            ).map(([val, label]) => (
+              <TouchableOpacity
+                key={val}
+                style={[styles.chip, reason === val && styles.chipActive]}
+                onPress={() => setReason(val)}
+              >
+                <Text
+                  style={[
+                    styles.chipText,
+                    reason === val && styles.chipTextActive,
+                  ]}
                 >
-                  <Text
-                    style={[
-                      styles.chipText,
-                      reason === val && styles.chipTextActive,
-                    ]}
-                  >
-                    {label}
-                  </Text>
-                </TouchableOpacity>
-              ))}
-            </View>
-            <TextInput
-              style={styles.input}
-              placeholder="Warden escalation notes (optional)"
-              placeholderTextColor="#9AA5B4"
-              value={notes}
-              onChangeText={setNotes}
-            />
-            <TouchableOpacity
-              style={[styles.approveBtn, saving && styles.disabled]}
-              disabled={saving}
-              onPress={() => void handleLogException()}
-            >
-              <Text style={styles.btnText}>Escalate to Warden</Text>
-            </TouchableOpacity>
+                  {label}
+                </Text>
+              </TouchableOpacity>
+            ))}
           </View>
+          <TextInput
+            style={styles.input}
+            placeholder="Warden escalation notes (optional)"
+            placeholderTextColor="#9AA5B4"
+            value={notes}
+            onChangeText={setNotes}
+          />
+          {formError ? <Text style={styles.formError}>{formError}</Text> : null}
+          <TouchableOpacity
+            style={[styles.approveBtn, saving && styles.disabled]}
+            disabled={saving}
+            onPress={() => void handleLogException()}
+          >
+            {saving ? (
+              <ActivityIndicator color="#FFFFFF" />
+            ) : (
+              <Text style={styles.btnText}>Escalate to Warden</Text>
+            )}
+          </TouchableOpacity>
         </View>
-      </Modal>
+      </KeyboardSheetModal>
     </>
   );
 }
@@ -445,28 +566,41 @@ export default function HostelOperationsScreen() {
 const styles = StyleSheet.create({
   safeArea: { flex: 1, backgroundColor: '#F5F7FB' },
   topBar: {
-    height: 56,
+    minHeight: 56,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     paddingHorizontal: 14,
+    gap: 10,
     backgroundColor: '#FFFFFF',
     borderBottomWidth: 1,
     borderBottomColor: '#EEF1F5',
   },
-  iconBtn: { padding: 6 },
-  topTitle: { fontSize: 15, fontWeight: '800', color: '#172B4D' },
+  iconBtn: {
+    width: 44,
+    height: 44,
+    borderRadius: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  topTitle: {
+    flex: 1,
+    textAlign: 'center',
+    fontSize: 15,
+    fontWeight: '800',
+    color: '#172B4D',
+  },
   addBtn: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
     backgroundColor: '#D34E4E',
-    paddingHorizontal: 10,
-    paddingVertical: 7,
+    paddingHorizontal: 11,
+    minHeight: 38,
     borderRadius: 9,
   },
   addBtnText: { color: '#FFFFFF', fontSize: 11, fontWeight: '800' },
-  content: { padding: 18, paddingBottom: 36, gap: 12 },
+  content: { padding: 18, gap: 12 },
   summaryRow: { flexDirection: 'row', gap: 10 },
   metricCard: {
     flex: 1,
@@ -475,16 +609,23 @@ const styles = StyleSheet.create({
     padding: 16,
   },
   metricLabel: { color: '#BBD2ED', fontSize: 9, fontWeight: '800' },
-  metricValue: { color: '#FFFFFF', fontSize: 28, fontWeight: '800', marginTop: 4 },
+  metricValue: {
+    color: '#FFFFFF',
+    fontSize: 28,
+    fontWeight: '800',
+    marginTop: 4,
+  },
   segmentRow: { flexDirection: 'row', gap: 8 },
   segment: {
     flex: 1,
+    minHeight: 44,
+    justifyContent: 'center',
     backgroundColor: '#FFFFFF',
-    paddingVertical: 10,
     borderRadius: 11,
     alignItems: 'center',
     borderWidth: 1,
     borderColor: '#E5ECF5',
+    paddingHorizontal: 8,
   },
   segmentActive: { backgroundColor: '#2878E5', borderColor: '#2878E5' },
   segmentText: { fontSize: 12, fontWeight: '700', color: '#475569' },
@@ -497,18 +638,19 @@ const styles = StyleSheet.create({
     borderColor: '#EDF0F5',
     gap: 6,
   },
-  cardTop: { flexDirection: 'row', justifyContent: 'space-between' },
-  tag: { fontSize: 10, fontWeight: '800', color: '#2878E5' },
-  alertTag: { fontSize: 10, fontWeight: '800', color: '#D34E4E' },
+  cardTop: { flexDirection: 'row', justifyContent: 'space-between', gap: 10 },
+  tag: { flex: 1, fontSize: 10, fontWeight: '800', color: '#2878E5' },
+  alertTag: { flex: 1, fontSize: 10, fontWeight: '800', color: '#D34E4E' },
   statusText: { fontSize: 10, fontWeight: '700', color: '#64748B' },
   cardTitle: { fontSize: 14, fontWeight: '800', color: '#172B4D' },
-  cardBody: { fontSize: 12, color: '#475569' },
-  cardMeta: { fontSize: 11, color: '#64748B' },
+  cardBody: { fontSize: 12, color: '#475569', lineHeight: 18 },
+  cardMeta: { fontSize: 11, color: '#64748B', lineHeight: 16 },
   actionsRow: { flexDirection: 'row', gap: 8, marginTop: 6 },
   approveBtn: {
     flex: 1,
     backgroundColor: '#2878E5',
-    paddingVertical: 11,
+    minHeight: 44,
+    justifyContent: 'center',
     borderRadius: 10,
     alignItems: 'center',
   },
@@ -516,7 +658,8 @@ const styles = StyleSheet.create({
   rejectBtn: {
     backgroundColor: '#FCEAEA',
     paddingHorizontal: 16,
-    paddingVertical: 11,
+    minHeight: 44,
+    justifyContent: 'center',
     borderRadius: 10,
     alignItems: 'center',
   },
@@ -526,34 +669,43 @@ const styles = StyleSheet.create({
     borderRadius: 16,
     padding: 28,
     alignItems: 'center',
-    gap: 6,
+    gap: 8,
   },
   stateTitle: { fontSize: 14, fontWeight: '800', color: '#172B4D' },
-  stateText: { fontSize: 12, color: '#8995A6', textAlign: 'center' },
-  backdrop: {
-    flex: 1,
-    backgroundColor: 'rgba(15, 23, 42, 0.5)',
-    justifyContent: 'flex-end',
+  stateText: {
+    fontSize: 12,
+    color: '#8995A6',
+    textAlign: 'center',
+    lineHeight: 18,
   },
-  modalCard: {
-    backgroundColor: '#FFFFFF',
-    borderTopLeftRadius: 22,
-    borderTopRightRadius: 22,
-    padding: 20,
-    gap: 10,
+  ctaBtn: {
+    marginTop: 6,
+    backgroundColor: '#2878E5',
+    paddingHorizontal: 18,
+    minHeight: 42,
+    justifyContent: 'center',
+    borderRadius: 10,
   },
-  modalTitle: { fontSize: 17, fontWeight: '800', color: '#172B4D' },
+  modalFields: { gap: 10 },
+  fieldLabel: {
+    fontSize: 9,
+    fontWeight: '800',
+    color: '#64748B',
+    letterSpacing: 1,
+  },
   chipRow: { flexDirection: 'row', gap: 8, flexWrap: 'wrap' },
   chip: {
     backgroundColor: '#F1F5F9',
-    paddingHorizontal: 11,
-    paddingVertical: 8,
+    paddingHorizontal: 12,
+    minHeight: 38,
+    justifyContent: 'center',
     borderRadius: 9,
   },
   chipActive: { backgroundColor: '#2878E5' },
   chipText: { fontSize: 11, fontWeight: '700', color: '#475569' },
   chipTextActive: { color: '#FFFFFF' },
   input: {
+    minHeight: 46,
     backgroundColor: '#F5F7FB',
     borderWidth: 1,
     borderColor: '#E2E8F0',
@@ -563,5 +715,6 @@ const styles = StyleSheet.create({
     fontSize: 13,
     color: '#172B4D',
   },
+  formError: { color: '#D34E4E', fontSize: 12, fontWeight: '700' },
   disabled: { opacity: 0.55 },
 });

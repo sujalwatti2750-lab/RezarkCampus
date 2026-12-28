@@ -433,3 +433,149 @@ export async function resolveNightRollException(
     throw new Error(`Could not resolve exception: ${error.message}`);
   }
 }
+export type CampusStudentOption = {
+  userId: string;
+  fullName: string;
+};
+
+export async function getActiveCampusStudents(): Promise<CampusStudentOption[]> {
+  const context = await getOperatorContext();
+
+  const { data: memberships, error: memError } = await supabase
+    .from('university_memberships')
+    .select('user_id')
+    .eq('university_id', context.universityId)
+    .eq('role', 'student')
+    .eq('status', 'active')
+    .limit(60);
+
+  if (memError || !memberships?.length) {
+    return [];
+  }
+
+  const userIds = Array.from(
+    new Set(memberships.map((row) => row.user_id).filter(Boolean))
+  );
+
+  if (userIds.length === 0) {
+    return [];
+  }
+
+  const { data: profiles } = await supabase
+    .from('profiles')
+    .select('id, full_name')
+    .in('id', userIds);
+
+  const nameById = new Map(
+    (profiles ?? []).map((p) => [p.id, p.full_name?.trim() || 'Campus Student'])
+  );
+
+  return userIds.map((userId) => ({
+    userId,
+    fullName: nameById.get(userId) ?? 'Campus Student',
+  }));
+}
+export type StudentScope = {
+  userId: string;
+  universityId: string;
+  campusId: string | null;
+};
+
+export type MyHostelOutpass = {
+  id: string;
+  hostel_block: string;
+  room: string;
+  pass_type: OutpassType;
+  reason: string;
+  depart_at: string;
+  expected_return_at: string;
+  requires_academic_hod_approval: boolean;
+  status: string;
+  created_at: string;
+};
+
+export type MyRoomChangeRequest = {
+  id: string;
+  current_block: string;
+  current_room: string;
+  requested_block: string;
+  requested_room: string | null;
+  roommate_impact_note: string | null;
+  reason: string;
+  status: string;
+  created_at: string;
+};
+
+export async function getCurrentStudentScope(): Promise<StudentScope> {
+  const {
+    data: { user },
+    error: authError,
+  } = await supabase.auth.getUser();
+
+  if (authError || !user) {
+    throw new Error('Please sign in to continue.');
+  }
+
+  const { data: memberships, error: membershipError } = await supabase
+    .from('university_memberships')
+    .select('university_id, campus_id, is_default')
+    .eq('user_id', user.id)
+    .eq('status', 'active');
+
+  if (membershipError) {
+    throw new Error(membershipError.message);
+  }
+
+  const rows = (memberships ?? []) as {
+    university_id: string;
+    campus_id: string | null;
+    is_default: boolean | null;
+  }[];
+
+  const active = rows.find((m) => m.is_default === true) ?? rows[0];
+  if (!active) {
+    throw new Error('No active campus membership found.');
+  }
+
+  return {
+    userId: user.id,
+    universityId: active.university_id,
+    campusId: active.campus_id,
+  };
+}
+
+export async function getMyHostelOutpasses(): Promise<MyHostelOutpass[]> {
+  const scope = await getCurrentStudentScope();
+  const { data, error } = await supabase
+    .from('hostel_outpasses')
+    .select(
+      'id, hostel_block, room, pass_type, reason, depart_at, expected_return_at, requires_academic_hod_approval, status, created_at'
+    )
+    .eq('university_id', scope.universityId)
+    .eq('student_id', scope.userId)
+    .order('created_at', { ascending: false })
+    .limit(25);
+
+  if (error) {
+    throw new Error(`Unable to load your outpasses: ${error.message}`);
+  }
+  return (data ?? []) as MyHostelOutpass[];
+}
+
+export async function getMyRoomChangeRequests(): Promise<MyRoomChangeRequest[]> {
+  const scope = await getCurrentStudentScope();
+  const { data, error } = await supabase
+    .from('room_change_requests')
+    .select(
+      'id, current_block, current_room, requested_block, requested_room, roommate_impact_note, reason, status, created_at'
+    )
+    .eq('university_id', scope.universityId)
+    .eq('student_id', scope.userId)
+    .order('created_at', { ascending: false })
+    .limit(25);
+
+  if (error) {
+    throw new Error(`Unable to load room change requests: ${error.message}`);
+  }
+  return (data ?? []) as MyRoomChangeRequest[];
+}

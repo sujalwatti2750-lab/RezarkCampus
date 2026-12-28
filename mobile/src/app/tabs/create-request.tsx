@@ -5,6 +5,7 @@ import {
   isLikelyNetworkError,
 } from '@/lib/offline-queue';
 import { saveRequest, uploadIssuePhoto } from '@/lib/requests';
+import { TAP_HIT_SLOP, toFriendlyError } from '@/lib/ui-helpers';
 import { Ionicons } from '@expo/vector-icons';
 import * as Crypto from 'expo-crypto';
 import * as ImagePicker from 'expo-image-picker';
@@ -14,20 +15,30 @@ import {
   ActivityIndicator,
   Alert,
   Image,
+  KeyboardAvoidingView,
+  Platform,
   ScrollView,
   StatusBar,
   StyleSheet,
+  Text,
   TextInput,
+  TouchableOpacity,
   View,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
-import { Touchable as TouchableOpacity } from '@/components/ui/touchable';
-import { AppText as Text } from '@/components/ui/app-text';
-import { screenBackground } from '@/components/ui/glass';
-import { FadeIn } from '@/components/ui/fade-in';
+import {
+  SafeAreaView,
+  useSafeAreaInsets,
+} from 'react-native-safe-area-context';
 
 const priorities = ['Low', 'Normal', 'Urgent'] as const;
 const MAX_IMAGE_SIZE = 15 * 1024 * 1024;
+
+type FieldErrors = {
+  title?: string;
+  description?: string;
+  building?: string;
+  room?: string;
+};
 
 function extractPhotoMeta(asset: ImagePicker.ImagePickerAsset) {
   const extension =
@@ -52,6 +63,7 @@ function extractPhotoMeta(asset: ImagePicker.ImagePickerAsset) {
 
 export default function CreateRequestScreen() {
   const { service } = useLocalSearchParams<{ service?: string }>();
+  const insets = useSafeAreaInsets();
 
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
@@ -62,10 +74,17 @@ export default function CreateRequestScreen() {
   const [photo, setPhoto] = useState<ImagePicker.ImagePickerAsset | null>(null);
   const [linkedAsset, setLinkedAsset] = useState<CampusAsset | null>(null);
   const [qrModalVisible, setQrModalVisible] = useState(false);
+  const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
   const [submitting, setSubmitting] = useState(false);
 
   const selectedServiceLabel =
     linkedAsset?.category || service || 'General maintenance';
+
+  const clearFieldError = (field: keyof FieldErrors) => {
+    if (fieldErrors[field]) {
+      setFieldErrors((prev) => ({ ...prev, [field]: undefined }));
+    }
+  };
 
   const handleAssetResolved = (asset: CampusAsset) => {
     setLinkedAsset(asset);
@@ -76,6 +95,7 @@ export default function CreateRequestScreen() {
     if (!title.trim()) {
       setTitle(`${asset.assetName} issue`);
     }
+    setFieldErrors({});
   };
 
   const handleSelectPhoto = async (source: 'camera' | 'library') => {
@@ -140,23 +160,28 @@ export default function CreateRequestScreen() {
       }
 
       setPhoto(selectedPhoto);
-    } catch (error) {
-      console.error('Image selection failed:', error);
+    } catch {
       Alert.alert('Error', 'Unable to select the image. Please try again.');
     }
   };
 
   const handleSubmit = async () => {
-    if (
-      !title.trim() ||
-      !description.trim() ||
-      !building.trim() ||
-      !room.trim()
-    ) {
-      Alert.alert(
-        'Missing information',
-        'Please complete all required fields.'
-      );
+    const nextErrors: FieldErrors = {};
+    if (title.trim().length < 3) {
+      nextErrors.title = 'Enter a short title (at least 3 characters).';
+    }
+    if (description.trim().length < 5) {
+      nextErrors.description = 'Describe the problem so technicians come prepared.';
+    }
+    if (!building.trim()) {
+      nextErrors.building = 'Building or hostel block is required.';
+    }
+    if (!room.trim()) {
+      nextErrors.room = 'Room or area number is required.';
+    }
+
+    if (Object.keys(nextErrors).length > 0) {
+      setFieldErrors(nextErrors);
       return;
     }
 
@@ -189,9 +214,7 @@ export default function CreateRequestScreen() {
             photoMeta.mimeType,
             photoMeta.extension
           );
-        } catch (photoError) {
-          console.error('Photo upload failed:', photoError);
-
+        } catch {
           Alert.alert(
             'Request created, photo upload failed',
             `Your request was saved, but the photo could not be uploaded.\n\nRequest ID: ${request.id}`,
@@ -254,17 +277,17 @@ export default function CreateRequestScreen() {
             ]
           );
           return;
-        } catch (queueError) {
-          console.error('Offline queueing failed:', queueError);
+        } catch {
+          // Fall through to friendly error alert
         }
       }
 
-      console.error('Request submission failed:', error);
       Alert.alert(
         'Submission failed',
-        error instanceof Error
-          ? error.message
-          : 'Your request could not be saved. Please try again.'
+        toFriendlyError(
+          error,
+          'Your request could not be saved right now. Please try again.'
+        )
       );
     } finally {
       setSubmitting(false);
@@ -280,238 +303,284 @@ export default function CreateRequestScreen() {
           <TouchableOpacity
             style={styles.backButton}
             onPress={() => router.back()}
+            hitSlop={TAP_HIT_SLOP}
           >
             <Ionicons name="arrow-back" size={21} color="#24354E" />
           </TouchableOpacity>
 
-          <Text style={styles.headerTitle}>New service request</Text>
+          <Text style={styles.headerTitle} numberOfLines={1}>
+            New service request
+          </Text>
           <View style={styles.headerSpacer} />
         </View>
 
-        <FadeIn style={{ flex: 1 }}>
-        <ScrollView
-          showsVerticalScrollIndicator={false}
-          contentContainerStyle={styles.container}
-          keyboardShouldPersistTaps="handled"
+        <KeyboardAvoidingView
+          style={styles.flexOne}
+          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
         >
-          <Text style={styles.eyebrow}>CAMPUS ASSISTANCE</Text>
-          <Text style={styles.heading}>Tell us what you need.</Text>
-          <Text style={styles.subtitle}>
-            Scan a room QR sticker to auto-fill location, or enter details
-            below. Works even on weak hostel Wi-Fi.
-          </Text>
-
-          <TouchableOpacity
-            style={styles.qrBanner}
-            activeOpacity={0.85}
-            onPress={() => setQrModalVisible(true)}
+          <ScrollView
+            showsVerticalScrollIndicator={false}
+            contentContainerStyle={[
+              styles.container,
+              { paddingBottom: Math.max(insets.bottom, 16) + 88 },
+            ]}
+            keyboardShouldPersistTaps="handled"
           >
-            <View style={styles.qrBannerIcon}>
-              <Ionicons name="qr-code-outline" size={22} color="#FFFFFF" />
-            </View>
-            <View style={styles.qrBannerText}>
-              <Text style={styles.qrBannerTitle}>
-                {linkedAsset
-                  ? `Linked: ${linkedAsset.assetName}`
-                  : 'Scan Room or Asset QR'}
-              </Text>
-              <Text style={styles.qrBannerSub}>
-                {linkedAsset
-                  ? `${linkedAsset.qrCode} · Tap to scan another`
-                  : 'Auto-fill building, room & equipment in seconds'}
-              </Text>
-            </View>
-            <Ionicons name="chevron-forward" size={18} color="#2878E5" />
-          </TouchableOpacity>
+            <Text style={styles.eyebrow}>CAMPUS ASSISTANCE</Text>
+            <Text style={styles.heading}>Tell us what you need.</Text>
+            <Text style={styles.subtitle}>
+              Scan a room QR sticker to auto-fill location, or enter details
+              below. Works even on weak hostel Wi-Fi.
+            </Text>
 
-          {linkedAsset ? (
             <TouchableOpacity
-              style={styles.clearAssetBtn}
-              onPress={() => setLinkedAsset(null)}
+              style={styles.qrBanner}
+              activeOpacity={0.85}
+              onPress={() => setQrModalVisible(true)}
             >
-              <Text style={styles.clearAssetText}>Clear linked QR asset</Text>
+              <View style={styles.qrBannerIcon}>
+                <Ionicons name="qr-code-outline" size={22} color="#FFFFFF" />
+              </View>
+              <View style={styles.qrBannerText}>
+                <Text style={styles.qrBannerTitle} numberOfLines={1}>
+                  {linkedAsset
+                    ? `Linked: ${linkedAsset.assetName}`
+                    : 'Scan Room or Asset QR'}
+                </Text>
+                <Text style={styles.qrBannerSub} numberOfLines={1}>
+                  {linkedAsset
+                    ? `${linkedAsset.qrCode} · Tap to scan another`
+                    : 'Auto-fill building, room & equipment in seconds'}
+                </Text>
+              </View>
+              <Ionicons name="chevron-forward" size={18} color="#2878E5" />
             </TouchableOpacity>
-          ) : null}
 
-          <Text style={styles.label}>SELECTED SERVICE</Text>
+            {linkedAsset ? (
+              <TouchableOpacity
+                style={styles.clearAssetBtn}
+                onPress={() => setLinkedAsset(null)}
+                hitSlop={TAP_HIT_SLOP}
+              >
+                <Text style={styles.clearAssetText}>Clear linked QR asset</Text>
+              </TouchableOpacity>
+            ) : null}
 
-          <View style={styles.selectedService}>
-            <View style={styles.selectedIcon}>
-              <Ionicons name="construct-outline" size={22} color="#2878E5" />
+            <Text style={styles.label}>SELECTED SERVICE</Text>
+
+            <View style={styles.selectedService}>
+              <View style={styles.selectedIcon}>
+                <Ionicons name="construct-outline" size={22} color="#2878E5" />
+              </View>
+              <View style={styles.flexOne}>
+                <Text style={styles.selectedName} numberOfLines={1}>
+                  {selectedServiceLabel}
+                </Text>
+                <Text style={styles.selectedCaption} numberOfLines={1}>
+                  University-managed campus service
+                </Text>
+              </View>
+              <Ionicons name="checkmark-circle" size={21} color="#32945B" />
             </View>
-            <View style={styles.flexOne}>
-              <Text style={styles.selectedName}>{selectedServiceLabel}</Text>
-              <Text style={styles.selectedCaption}>
-                University-managed campus service
-              </Text>
-            </View>
-            <Ionicons name="checkmark-circle" size={21} color="#32945B" />
-          </View>
 
-          <Text style={styles.sectionTitle}>Issue information</Text>
+            <Text style={styles.sectionTitle}>Issue information</Text>
 
-          <Text style={styles.label}>REQUEST TITLE *</Text>
-          <TextInput
-            style={styles.input}
-            placeholder="e.g. Ceiling fan not working"
-            placeholderTextColor="#9AA5B5"
-            value={title}
-            onChangeText={setTitle}
-          />
+            <Text style={styles.label}>REQUEST TITLE *</Text>
+            <TextInput
+              style={[
+                styles.input,
+                fieldErrors.title ? styles.inputError : null,
+              ]}
+              placeholder="e.g. Ceiling fan not working"
+              placeholderTextColor="#9AA5B5"
+              value={title}
+              onChangeText={(t) => {
+                setTitle(t);
+                clearFieldError('title');
+              }}
+            />
+            {fieldErrors.title ? (
+              <Text style={styles.fieldError}>{fieldErrors.title}</Text>
+            ) : null}
 
-          <Text style={styles.label}>DESCRIBE THE ISSUE *</Text>
-          <TextInput
-            style={[styles.input, styles.textArea]}
-            placeholder="Explain the problem and any details that may help..."
-            placeholderTextColor="#9AA5B5"
-            value={description}
-            onChangeText={setDescription}
-            multiline
-            textAlignVertical="top"
-          />
+            <Text style={styles.label}>DESCRIBE THE ISSUE *</Text>
+            <TextInput
+              style={[
+                styles.input,
+                styles.textArea,
+                fieldErrors.description ? styles.inputError : null,
+              ]}
+              placeholder="Explain the problem and any details that may help..."
+              placeholderTextColor="#9AA5B5"
+              value={description}
+              onChangeText={(t) => {
+                setDescription(t);
+                clearFieldError('description');
+              }}
+              multiline
+              textAlignVertical="top"
+            />
+            {fieldErrors.description ? (
+              <Text style={styles.fieldError}>{fieldErrors.description}</Text>
+            ) : null}
 
-          <Text style={styles.sectionTitle}>Service location</Text>
+            <Text style={styles.sectionTitle}>Service location</Text>
 
-          <Text style={styles.label}>BUILDING / BLOCK *</Text>
-          <TextInput
-            style={styles.input}
-            placeholder="e.g. Hostel Block A"
-            placeholderTextColor="#9AA5B5"
-            value={building}
-            onChangeText={setBuilding}
-          />
+            <Text style={styles.label}>BUILDING / BLOCK *</Text>
+            <TextInput
+              style={[
+                styles.input,
+                fieldErrors.building ? styles.inputError : null,
+              ]}
+              placeholder="e.g. Hostel Block A"
+              placeholderTextColor="#9AA5B5"
+              value={building}
+              onChangeText={(t) => {
+                setBuilding(t);
+                clearFieldError('building');
+              }}
+            />
+            {fieldErrors.building ? (
+              <Text style={styles.fieldError}>{fieldErrors.building}</Text>
+            ) : null}
 
-          <Text style={styles.label}>ROOM NUMBER *</Text>
-          <TextInput
-            style={styles.input}
-            placeholder="e.g. Room 204"
-            placeholderTextColor="#9AA5B5"
-            value={room}
-            onChangeText={setRoom}
-          />
+            <Text style={styles.label}>ROOM NUMBER *</Text>
+            <TextInput
+              style={[
+                styles.input,
+                fieldErrors.room ? styles.inputError : null,
+              ]}
+              placeholder="e.g. Room 204"
+              placeholderTextColor="#9AA5B5"
+              value={room}
+              onChangeText={(t) => {
+                setRoom(t);
+                clearFieldError('room');
+              }}
+            />
+            {fieldErrors.room ? (
+              <Text style={styles.fieldError}>{fieldErrors.room}</Text>
+            ) : null}
 
-          <Text style={styles.sectionTitle}>Request priority</Text>
-          <Text style={styles.helperText}>
-            Select how urgently you need assistance.
-          </Text>
+            <Text style={styles.sectionTitle}>Request priority</Text>
+            <Text style={styles.helperText}>
+              Select how urgently you need assistance.
+            </Text>
 
-          <View style={styles.priorityRow}>
-            {priorities.map((item) => {
-              const active = priority === item;
+            <View style={styles.priorityRow}>
+              {priorities.map((item) => {
+                const active = priority === item;
 
-              return (
-                <TouchableOpacity
-                  key={item}
-                  style={[
-                    styles.priorityButton,
-                    active && styles.priorityActive,
-                  ]}
-                  onPress={() => setPriority(item)}
-                >
-                  <Text
+                return (
+                  <TouchableOpacity
+                    key={item}
                     style={[
-                      styles.priorityText,
-                      active && styles.priorityTextActive,
+                      styles.priorityButton,
+                      active && styles.priorityActive,
                     ]}
+                    onPress={() => setPriority(item)}
                   >
-                    {item}
-                  </Text>
-                </TouchableOpacity>
-              );
-            })}
-          </View>
+                    <Text
+                      style={[
+                        styles.priorityText,
+                        active && styles.priorityTextActive,
+                      ]}
+                    >
+                      {item}
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
 
-          <Text style={styles.sectionTitle}>Attach a photo</Text>
-          <Text style={styles.helperText}>
-            A photo helps the technician arrive with the right parts.
-          </Text>
+            <Text style={styles.sectionTitle}>Attach a photo</Text>
+            <Text style={styles.helperText}>
+              A photo helps the technician arrive with the right parts.
+            </Text>
 
-          {photo ? (
-            <View style={styles.previewContainer}>
-              <Image
-                source={{ uri: photo.uri }}
-                style={styles.previewImage}
-                resizeMode="cover"
-              />
-              <View style={styles.previewFooter}>
-                <View style={styles.flexOne}>
-                  <Text style={styles.uploadTitle}>Photo selected</Text>
-                  <Text style={styles.uploadSubtitle}>
-                    {photo.fileName || 'Issue photo'}
-                  </Text>
+            {photo ? (
+              <View style={styles.previewContainer}>
+                <Image
+                  source={{ uri: photo.uri }}
+                  style={styles.previewImage}
+                  resizeMode="cover"
+                />
+                <View style={styles.previewFooter}>
+                  <View style={styles.flexOne}>
+                    <Text style={styles.uploadTitle}>Photo selected</Text>
+                    <Text style={styles.uploadSubtitle} numberOfLines={1}>
+                      {photo.fileName || 'Issue photo'}
+                    </Text>
+                  </View>
+
+                  <TouchableOpacity
+                    style={styles.removeButton}
+                    onPress={() => setPhoto(null)}
+                    hitSlop={TAP_HIT_SLOP}
+                  >
+                    <Ionicons name="trash-outline" size={18} color="#D64B4B" />
+                    <Text style={styles.removeText}>Remove</Text>
+                  </TouchableOpacity>
                 </View>
+              </View>
+            ) : (
+              <View style={styles.photoActionRow}>
+                <TouchableOpacity
+                  style={styles.photoActionBox}
+                  activeOpacity={0.8}
+                  onPress={() => void handleSelectPhoto('camera')}
+                >
+                  <View style={styles.uploadIcon}>
+                    <Ionicons name="camera-outline" size={23} color="#2878E5" />
+                  </View>
+                  <Text style={styles.uploadTitle}>Take photo</Text>
+                  <Text style={styles.uploadSubtitle}>Use camera</Text>
+                </TouchableOpacity>
 
                 <TouchableOpacity
-                  style={styles.removeButton}
-                  onPress={() => setPhoto(null)}
+                  style={styles.photoActionBox}
+                  activeOpacity={0.8}
+                  onPress={() => void handleSelectPhoto('library')}
                 >
-                  <Ionicons name="trash-outline" size={18} color="#D64B4B" />
-                  <Text style={styles.removeText}>Remove</Text>
+                  <View style={styles.uploadIcon}>
+                    <Ionicons name="image-outline" size={23} color="#2878E5" />
+                  </View>
+                  <Text style={styles.uploadTitle}>Choose photo</Text>
+                  <Text style={styles.uploadSubtitle}>JPG / PNG / WebP</Text>
                 </TouchableOpacity>
               </View>
-            </View>
-          ) : (
-            <View style={styles.photoActionRow}>
-              <TouchableOpacity
-                style={styles.photoActionBox}
-                activeOpacity={0.8}
-                onPress={() => void handleSelectPhoto('camera')}
-              >
-                <View style={styles.uploadIcon}>
-                  <Ionicons name="camera-outline" size={23} color="#2878E5" />
-                </View>
-                <Text style={styles.uploadTitle}>Take photo</Text>
-                <Text style={styles.uploadSubtitle}>Use camera</Text>
-              </TouchableOpacity>
-
-              <TouchableOpacity
-                style={styles.photoActionBox}
-                activeOpacity={0.8}
-                onPress={() => void handleSelectPhoto('library')}
-              >
-                <View style={styles.uploadIcon}>
-                  <Ionicons name="image-outline" size={23} color="#2878E5" />
-                </View>
-                <Text style={styles.uploadTitle}>Choose photo</Text>
-                <Text style={styles.uploadSubtitle}>JPG / PNG / WebP</Text>
-              </TouchableOpacity>
-            </View>
-          )}
-
-          <View style={styles.notice}>
-            <Ionicons
-              name="shield-checkmark-outline"
-              size={20}
-              color="#2878E5"
-            />
-            <Text style={styles.noticeText}>
-              Your request will be reviewed by authorised university operators,
-              assigned to a campus technician, and closed only after your
-              confirmation.
-            </Text>
-          </View>
-
-          <TouchableOpacity
-            style={[styles.submitButton, submitting && styles.submitDisabled]}
-            onPress={() => void handleSubmit()}
-            activeOpacity={0.85}
-            disabled={submitting}
-          >
-            {submitting ? (
-              <ActivityIndicator color="#FFFFFF" />
-            ) : (
-              <>
-                <Text style={styles.submitText}>Submit request</Text>
-                <Ionicons name="arrow-forward" size={19} color="#FFFFFF" />
-              </>
             )}
-          </TouchableOpacity>
 
-          <Text style={styles.footer}>
-            PLEASE PROVIDE ACCURATE INFORMATION.
-          </Text>
-        </ScrollView>
-        </FadeIn>
+            <View style={styles.notice}>
+              <Ionicons
+                name="shield-checkmark-outline"
+                size={20}
+                color="#2878E5"
+              />
+              <Text style={styles.noticeText}>
+                Your request will be reviewed by authorised university
+                operators, assigned to a campus technician, and closed only
+                after your confirmation.
+              </Text>
+            </View>
+
+            <TouchableOpacity
+              style={[styles.submitButton, submitting && styles.submitDisabled]}
+              onPress={() => void handleSubmit()}
+              activeOpacity={0.85}
+              disabled={submitting}
+            >
+              {submitting ? (
+                <ActivityIndicator color="#FFFFFF" />
+              ) : (
+                <>
+                  <Text style={styles.submitText}>Submit request</Text>
+                  <Ionicons name="arrow-forward" size={19} color="#FFFFFF" />
+                </>
+              )}
+            </TouchableOpacity>
+          </ScrollView>
+        </KeyboardAvoidingView>
       </SafeAreaView>
 
       <QrAssetScannerModal
@@ -524,37 +593,46 @@ export default function CreateRequestScreen() {
 }
 
 const styles = StyleSheet.create({
-  safeArea: { flex: 1, backgroundColor: '#FFFFFF', ...screenBackground },
+  safeArea: { flex: 1, backgroundColor: '#FFFFFF' },
   header: {
-    height: 55,
-    paddingHorizontal: 20,
+    minHeight: 56,
+    paddingHorizontal: 16,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+    gap: 12,
+    borderBottomWidth: 1,
+    borderBottomColor: '#F0F3F7',
   },
-  headerSpacer: { width: 42 },
+  headerSpacer: { width: 44 },
   flexOne: { flex: 1 },
   backButton: {
-    width: 42,
-    height: 42,
+    width: 44,
+    height: 44,
     borderRadius: 13,
     backgroundColor: '#F2F5F9',
     alignItems: 'center',
     justifyContent: 'center',
   },
-  headerTitle: { fontSize: 14, fontWeight: '800', color: '#24354E' },
-  container: { paddingHorizontal: 21, paddingTop: 20, paddingBottom: 35 },
+  headerTitle: {
+    flex: 1,
+    textAlign: 'center',
+    fontSize: 15,
+    fontWeight: '800',
+    color: '#24354E',
+  },
+  container: { paddingHorizontal: 20, paddingTop: 18 },
   eyebrow: {
     color: '#2878E5',
-    fontSize: 10,
+    fontSize: 9,
     fontWeight: '800',
     letterSpacing: 1.8,
   },
   heading: {
     color: '#17253C',
-    fontSize: 27,
+    fontSize: 26,
     fontWeight: '800',
-    marginTop: 9,
+    marginTop: 8,
   },
   subtitle: {
     color: '#8995A6',
@@ -581,36 +659,22 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  qrBannerText: {
-    flex: 1,
-  },
-  qrBannerTitle: {
-    fontSize: 13,
-    fontWeight: '800',
-    color: '#17253C',
-  },
-  qrBannerSub: {
-    fontSize: 10,
-    color: '#5B708E',
-    marginTop: 3,
-  },
+  qrBannerText: { flex: 1 },
+  qrBannerTitle: { fontSize: 13, fontWeight: '800', color: '#17253C' },
+  qrBannerSub: { fontSize: 11, color: '#5B708E', marginTop: 3 },
   clearAssetBtn: {
     alignSelf: 'flex-end',
     marginTop: 6,
-    paddingVertical: 4,
+    paddingVertical: 6,
   },
-  clearAssetText: {
-    fontSize: 11,
-    fontWeight: '700',
-    color: '#D64B4B',
-  },
+  clearAssetText: { fontSize: 11, fontWeight: '700', color: '#D64B4B' },
   label: {
     color: '#718096',
-    fontSize: 10,
+    fontSize: 9,
     fontWeight: '800',
     letterSpacing: 1.2,
-    marginTop: 20,
-    marginBottom: 9,
+    marginTop: 18,
+    marginBottom: 8,
   },
   selectedService: {
     flexDirection: 'row',
@@ -631,35 +695,44 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   selectedName: { color: '#293951', fontSize: 13, fontWeight: '800' },
-  selectedCaption: { color: '#8A96A7', fontSize: 10, marginTop: 4 },
+  selectedCaption: { color: '#8A96A7', fontSize: 11, marginTop: 3 },
   sectionTitle: {
     color: '#1D2C43',
     fontSize: 16,
     fontWeight: '800',
-    marginTop: 29,
+    marginTop: 26,
     marginBottom: 2,
   },
   input: {
-    minHeight: 51,
+    minHeight: 50,
     borderWidth: 1,
     borderColor: '#E7EBF1',
     backgroundColor: '#FAFBFD',
     borderRadius: 12,
     paddingHorizontal: 14,
+    paddingVertical: 12,
     color: '#26364F',
-    fontSize: 12,
+    fontSize: 13,
   },
-  textArea: { height: 115, paddingTop: 14 },
+  inputError: { borderColor: '#D34E4E', backgroundColor: '#FFF9F9' },
+  fieldError: {
+    color: '#D34E4E',
+    fontSize: 11,
+    fontWeight: '600',
+    marginTop: 5,
+  },
+  textArea: { minHeight: 112 },
   helperText: {
     color: '#8995A6',
     fontSize: 11,
     lineHeight: 17,
     marginTop: 5,
   },
-  priorityRow: { flexDirection: 'row', gap: 9, marginTop: 14 },
+  priorityRow: { flexDirection: 'row', gap: 9, marginTop: 12 },
   priorityButton: {
     flex: 1,
-    paddingVertical: 13,
+    minHeight: 44,
+    justifyContent: 'center',
     borderWidth: 1,
     borderColor: '#E7EBF1',
     borderRadius: 11,
@@ -667,13 +740,9 @@ const styles = StyleSheet.create({
     backgroundColor: '#FFFFFF',
   },
   priorityActive: { backgroundColor: '#EAF2FF', borderColor: '#2878E5' },
-  priorityText: { color: '#78869A', fontSize: 11, fontWeight: '700' },
+  priorityText: { color: '#78869A', fontSize: 12, fontWeight: '700' },
   priorityTextActive: { color: '#2878E5' },
-  photoActionRow: {
-    flexDirection: 'row',
-    gap: 10,
-    marginTop: 13,
-  },
+  photoActionRow: { flexDirection: 'row', gap: 10, marginTop: 12 },
   photoActionBox: {
     flex: 1,
     borderWidth: 1,
@@ -691,28 +760,24 @@ const styles = StyleSheet.create({
     backgroundColor: '#E7F0FF',
     alignItems: 'center',
     justifyContent: 'center',
-    marginBottom: 9,
+    marginBottom: 8,
   },
   uploadTitle: { color: '#33445C', fontSize: 12, fontWeight: '800' },
   uploadSubtitle: {
     color: '#8B98AA',
     fontSize: 10,
     textAlign: 'center',
-    marginTop: 4,
+    marginTop: 3,
   },
   previewContainer: {
-    marginTop: 13,
+    marginTop: 12,
     borderWidth: 1,
     borderColor: '#E5EDF9',
     borderRadius: 15,
     overflow: 'hidden',
     backgroundColor: '#F8FAFD',
   },
-  previewImage: {
-    width: '100%',
-    height: 190,
-    backgroundColor: '#E9EEF5',
-  },
+  previewImage: { width: '100%', height: 190, backgroundColor: '#E9EEF5' },
   previewFooter: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -723,11 +788,12 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 5,
-    padding: 9,
+    minHeight: 40,
+    paddingHorizontal: 12,
     borderRadius: 9,
     backgroundColor: '#FFF0F0',
   },
-  removeText: { color: '#D64B4B', fontSize: 10, fontWeight: '700' },
+  removeText: { color: '#D64B4B', fontSize: 11, fontWeight: '700' },
   notice: {
     flexDirection: 'row',
     alignItems: 'flex-start',
@@ -735,31 +801,19 @@ const styles = StyleSheet.create({
     backgroundColor: '#F0F6FF',
     borderRadius: 13,
     padding: 14,
-    marginTop: 25,
+    marginTop: 22,
   },
-  noticeText: {
-    flex: 1,
-    color: '#607B9E',
-    fontSize: 10,
-    lineHeight: 17,
-  },
+  noticeText: { flex: 1, color: '#607B9E', fontSize: 11, lineHeight: 17 },
   submitButton: {
-    height: 54,
+    minHeight: 54,
     backgroundColor: '#216BD0',
     borderRadius: 14,
     flexDirection: 'row',
     justifyContent: 'center',
     alignItems: 'center',
-    gap: 12,
-    marginTop: 24,
-  },
-  submitDisabled: { opacity: 0.65 },
-  submitText: { color: '#FFFFFF', fontSize: 13, fontWeight: '800' },
-  footer: {
-    color: '#A3ADBA',
-    fontSize: 10,
-    letterSpacing: 1.6,
-    textAlign: 'center',
+    gap: 10,
     marginTop: 22,
   },
+  submitDisabled: { opacity: 0.65 },
+  submitText: { color: '#FFFFFF', fontSize: 14, fontWeight: '800' },
 });

@@ -1,4 +1,6 @@
+import KeyboardSheetModal from '@/components/keyboard-sheet-modal';
 import { lookupCampusAssetByQr, type CampusAsset } from '@/lib/governance';
+import { toFriendlyError } from '@/lib/ui-helpers';
 import { Ionicons } from '@expo/vector-icons';
 import {
   CameraView,
@@ -8,7 +10,6 @@ import {
 import { useState } from 'react';
 import {
   ActivityIndicator,
-  Modal,
   StyleSheet,
   Text,
   TextInput,
@@ -34,7 +35,11 @@ export default function QrAssetScannerModal({
 
   const resolveCode = async (rawCode: string) => {
     const cleaned = rawCode.trim();
-    if (!cleaned || lookingUp) return;
+    if (!cleaned) {
+      setError('Enter an asset code such as RZK-BLOCK-A-204.');
+      return;
+    }
+    if (lookingUp) return;
 
     setLookingUp(true);
     setError(null);
@@ -48,9 +53,7 @@ export default function QrAssetScannerModal({
       onAssetResolved(asset);
       onClose();
     } catch (err) {
-      setError(
-        err instanceof Error ? err.message : 'Could not verify QR code.'
-      );
+      setError(toFriendlyError(err, 'Could not verify QR code right now.'));
     } finally {
       setLookingUp(false);
     }
@@ -62,121 +65,78 @@ export default function QrAssetScannerModal({
   };
 
   return (
-    <Modal
+    <KeyboardSheetModal
       visible={visible}
-      animationType="slide"
-      transparent
-      onRequestClose={onClose}
+      eyebrow="QUICK ASSET REPORT"
+      title="Scan Room or Asset QR"
+      onClose={onClose}
+      closeDisabled={lookingUp}
     >
-      <View style={styles.backdrop}>
-        <View style={styles.sheet}>
-          <View style={styles.header}>
-            <View>
-              <Text style={styles.eyebrow}>QUICK ASSET REPORT</Text>
-              <Text style={styles.title}>Scan Room or Asset QR</Text>
-            </View>
-            <TouchableOpacity onPress={onClose} style={styles.closeBtn}>
-              <Ionicons name="close" size={22} color="#172B4D" />
-            </TouchableOpacity>
-          </View>
-
-          <View style={styles.cameraFrame}>
-            {permission?.granted ? (
-              <CameraView
-                style={StyleSheet.absoluteFill}
-                facing="back"
-                barcodeScannerSettings={{ barcodeTypes: ['qr'] }}
-                onBarcodeScanned={lookingUp ? undefined : handleBarcodeScanned}
-              />
-            ) : (
-              <View style={styles.permissionBox}>
-                <Ionicons name="qr-code-outline" size={38} color="#2878E5" />
-                <Text style={styles.permissionTitle}>
-                  Camera access needed to scan QR stickers
-                </Text>
-                <TouchableOpacity
-                  style={styles.permissionBtn}
-                  onPress={() => void requestPermission()}
-                >
-                  <Text style={styles.permissionBtnText}>Allow Camera</Text>
-                </TouchableOpacity>
-              </View>
-            )}
-
-            {lookingUp ? (
-              <View style={styles.scanOverlay}>
-                <ActivityIndicator size="large" color="#FFFFFF" />
-                <Text style={styles.scanOverlayText}>Looking up asset...</Text>
-              </View>
-            ) : null}
-          </View>
-
-          {error ? <Text style={styles.errorText}>{error}</Text> : null}
-
-          <Text style={styles.manualLabel}>OR ENTER ASSET CODE MANUALLY</Text>
-          <View style={styles.manualRow}>
-            <TextInput
-              style={styles.manualInput}
-              placeholder="e.g. RZK-BLOCK-A-204"
-              placeholderTextColor="#9AA5B4"
-              autoCapitalize="characters"
-              value={manualCode}
-              onChangeText={setManualCode}
-              editable={!lookingUp}
-            />
+      <View style={styles.cameraFrame}>
+        {permission?.granted ? (
+          <CameraView
+            style={StyleSheet.absoluteFill}
+            facing="back"
+            barcodeScannerSettings={{ barcodeTypes: ['qr'] }}
+            onBarcodeScanned={lookingUp ? undefined : handleBarcodeScanned}
+          />
+        ) : (
+          <View style={styles.permissionBox}>
+            <Ionicons name="qr-code-outline" size={38} color="#2878E5" />
+            <Text style={styles.permissionTitle}>
+              Camera access needed to scan QR stickers
+            </Text>
             <TouchableOpacity
-              style={[
-                styles.lookupBtn,
-                (!manualCode.trim() || lookingUp) && styles.disabledBtn,
-              ]}
-              onPress={() => void resolveCode(manualCode)}
-              disabled={!manualCode.trim() || lookingUp}
+              style={styles.permissionBtn}
+              onPress={() => void requestPermission()}
             >
-              <Text style={styles.lookupBtnText}>Lookup</Text>
+              <Text style={styles.permissionBtnText}>Allow Camera</Text>
             </TouchableOpacity>
           </View>
-        </View>
+        )}
+
+        {lookingUp ? (
+          <View style={styles.scanOverlay}>
+            <ActivityIndicator size="large" color="#FFFFFF" />
+            <Text style={styles.scanOverlayText}>Looking up asset...</Text>
+          </View>
+        ) : null}
       </View>
-    </Modal>
+
+      {error ? <Text style={styles.errorText}>{error}</Text> : null}
+
+      <Text style={styles.manualLabel}>OR ENTER ASSET CODE MANUALLY</Text>
+      <View style={styles.manualRow}>
+        <TextInput
+          style={styles.manualInput}
+          placeholder="e.g. RZK-BLOCK-A-204"
+          placeholderTextColor="#9AA5B4"
+          autoCapitalize="characters"
+          value={manualCode}
+          onChangeText={(text) => {
+            setManualCode(text);
+            if (error) setError(null);
+          }}
+          editable={!lookingUp}
+        />
+        <TouchableOpacity
+          style={[
+            styles.lookupBtn,
+            (!manualCode.trim() || lookingUp) && styles.disabledBtn,
+          ]}
+          onPress={() => void resolveCode(manualCode)}
+          disabled={!manualCode.trim() || lookingUp}
+        >
+          <Text style={styles.lookupBtnText}>Lookup</Text>
+        </TouchableOpacity>
+      </View>
+    </KeyboardSheetModal>
   );
 }
 
 const styles = StyleSheet.create({
-  backdrop: {
-    flex: 1,
-    backgroundColor: 'rgba(15, 23, 42, 0.55)',
-    justifyContent: 'flex-end',
-  },
-  sheet: {
-    backgroundColor: '#FFFFFF',
-    borderTopLeftRadius: 24,
-    borderTopRightRadius: 24,
-    padding: 20,
-    paddingBottom: 30,
-  },
-  header: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: 14,
-  },
-  eyebrow: {
-    fontSize: 9,
-    fontWeight: '800',
-    color: '#2878E5',
-    letterSpacing: 1.3,
-  },
-  title: {
-    fontSize: 18,
-    fontWeight: '800',
-    color: '#172B4D',
-    marginTop: 3,
-  },
-  closeBtn: {
-    padding: 6,
-  },
   cameraFrame: {
-    height: 230,
+    height: 220,
     borderRadius: 18,
     overflow: 'hidden',
     backgroundColor: '#0F172A',
@@ -200,8 +160,9 @@ const styles = StyleSheet.create({
   },
   permissionBtn: {
     backgroundColor: '#2878E5',
-    paddingHorizontal: 16,
-    paddingVertical: 10,
+    paddingHorizontal: 18,
+    minHeight: 44,
+    justifyContent: 'center',
     borderRadius: 10,
   },
   permissionBtnText: {
@@ -242,9 +203,11 @@ const styles = StyleSheet.create({
   manualRow: {
     flexDirection: 'row',
     gap: 8,
+    alignItems: 'center',
   },
   manualInput: {
     flex: 1,
+    minHeight: 46,
     backgroundColor: '#F5F7FB',
     borderWidth: 1,
     borderColor: '#E2E8F0',
@@ -257,6 +220,7 @@ const styles = StyleSheet.create({
   lookupBtn: {
     backgroundColor: '#2878E5',
     paddingHorizontal: 16,
+    minHeight: 46,
     borderRadius: 12,
     justifyContent: 'center',
     alignItems: 'center',

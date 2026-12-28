@@ -9,6 +9,7 @@ import {
   formatShortId,
   formatTimestamp,
 } from '@/lib/operations';
+import { TAP_HIT_SLOP, toFriendlyError } from '@/lib/ui-helpers';
 import { Ionicons } from '@expo/vector-icons';
 import { router, useFocusEffect } from 'expo-router';
 import { useCallback, useMemo, useState } from 'react';
@@ -19,15 +20,17 @@ import {
   ScrollView,
   StatusBar,
   StyleSheet,
+  Text,
+  TouchableOpacity,
   View,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
-import { Touchable as TouchableOpacity } from '@/components/ui/touchable';
-import { AppText as Text } from '@/components/ui/app-text';
-import { glassSurface, heroGradient, screenBackground } from '@/components/ui/glass';
-import { FadeIn } from '@/components/ui/fade-in';
+import {
+  SafeAreaView,
+  useSafeAreaInsets,
+} from 'react-native-safe-area-context';
 
 export default function SharedIssuesScreen() {
+  const insets = useSafeAreaInsets();
   const [issues, setIssues] = useState<SharedCampusIssue[]>([]);
   const [selectedBuilding, setSelectedBuilding] = useState<string>('All');
   const [loading, setLoading] = useState(true);
@@ -38,8 +41,6 @@ export default function SharedIssuesScreen() {
   const loadIssues = useCallback(async (isRefresh = false) => {
     if (isRefresh) {
       setRefreshing(true);
-    } else {
-      setLoading(true);
     }
 
     try {
@@ -48,9 +49,7 @@ export default function SharedIssuesScreen() {
       setError(null);
     } catch (err) {
       setError(
-        err instanceof Error
-          ? err.message
-          : 'Unable to load shared campus issues.'
+        toFriendlyError(err, 'Unable to load shared campus issues right now.')
       );
     } finally {
       setLoading(false);
@@ -114,7 +113,7 @@ export default function SharedIssuesScreen() {
       await loadIssues(true);
       Alert.alert(
         'Upvote failed',
-        err instanceof Error ? err.message : 'Please try again.'
+        toFriendlyError(err, 'Could not update upvote. Please try again.')
       );
     } finally {
       setBusyId(null);
@@ -129,21 +128,27 @@ export default function SharedIssuesScreen() {
         <TouchableOpacity
           onPress={() => router.back()}
           style={styles.backBtn}
+          hitSlop={TAP_HIT_SLOP}
         >
           <Ionicons name="arrow-back" size={22} color="#17253C" />
         </TouchableOpacity>
-        <Text style={styles.topTitle}>Shared campus issues</Text>
+        <Text style={styles.topTitle} numberOfLines={1}>
+          Shared campus issues
+        </Text>
         <TouchableOpacity
           onPress={() => router.navigate('/tabs/create-request')}
           style={styles.newBtn}
+          hitSlop={TAP_HIT_SLOP}
         >
           <Text style={styles.newBtnText}>+ Report</Text>
         </TouchableOpacity>
       </View>
 
-      <FadeIn style={{ flex: 1 }}>
       <ScrollView
-        contentContainerStyle={styles.content}
+        contentContainerStyle={[
+          styles.content,
+          { paddingBottom: Math.max(insets.bottom, 16) + 88 },
+        ]}
         showsVerticalScrollIndicator={false}
         refreshControl={
           <RefreshControl
@@ -197,7 +202,7 @@ export default function SharedIssuesScreen() {
             <Text style={styles.stateText}>{error}</Text>
             <TouchableOpacity
               style={styles.retryBtn}
-              onPress={() => void loadIssues(false)}
+              onPress={() => void loadIssues(true)}
             >
               <Text style={styles.retryText}>Retry</Text>
             </TouchableOpacity>
@@ -209,6 +214,12 @@ export default function SharedIssuesScreen() {
             <Text style={styles.stateText}>
               No active campus issues match this filter right now.
             </Text>
+            <TouchableOpacity
+              style={styles.retryBtn}
+              onPress={() => router.navigate('/tabs/create-request')}
+            >
+              <Text style={styles.retryText}>Report an issue</Text>
+            </TouchableOpacity>
           </View>
         ) : (
           visibleIssues.map((issue) => {
@@ -217,10 +228,12 @@ export default function SharedIssuesScreen() {
               <View key={issue.requestId} style={styles.card}>
                 <View style={styles.cardTop}>
                   <View style={styles.cardMetaCol}>
-                    <Text style={styles.refText}>
+                    <Text style={styles.refText} numberOfLines={1}>
                       {formatShortId(issue.requestId)} · {issue.serviceName}
                     </Text>
-                    <Text style={styles.title}>{issue.title}</Text>
+                    <Text style={styles.title} numberOfLines={2}>
+                      {issue.title}
+                    </Text>
                   </View>
 
                   <TouchableOpacity
@@ -232,7 +245,9 @@ export default function SharedIssuesScreen() {
                     onPress={() => void handleToggleUpvote(issue)}
                   >
                     <Ionicons
-                      name={issue.viewerHasUpvoted ? 'arrow-up' : 'arrow-up-outline'}
+                      name={
+                        issue.viewerHasUpvoted ? 'arrow-up' : 'arrow-up-outline'
+                      }
                       size={16}
                       color={issue.viewerHasUpvoted ? '#FFFFFF' : '#2878E5'}
                     />
@@ -249,18 +264,19 @@ export default function SharedIssuesScreen() {
 
                 <View style={styles.metaRow}>
                   <Ionicons name="location-outline" size={14} color="#7C899B" />
-                  <Text style={styles.metaText}>
+                  <Text style={styles.metaText} numberOfLines={1}>
                     {formatLocation(issue.building, issue.room)}
                   </Text>
                 </View>
 
                 <View style={styles.cardBottom}>
-                  <Text style={styles.statusPill}>
+                  <Text style={styles.statusPill} numberOfLines={1}>
                     {formatRequestStatus(issue.rawStatus)} ·{' '}
                     {formatTimestamp(issue.createdAt)}
                   </Text>
 
                   <TouchableOpacity
+                    hitSlop={TAP_HIT_SLOP}
                     onPress={() =>
                       router.push({
                         pathname: '/tabs/request-details',
@@ -276,42 +292,50 @@ export default function SharedIssuesScreen() {
           })
         )}
       </ScrollView>
-      </FadeIn>
     </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
-  safeArea: { flex: 1, backgroundColor: '#F7F9FC', ...screenBackground },
+  safeArea: { flex: 1, backgroundColor: '#F7F9FC' },
   topBar: {
-    height: 56,
+    minHeight: 56,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingHorizontal: 16,
+    paddingHorizontal: 14,
+    gap: 10,
     backgroundColor: '#FFFFFF',
     borderBottomWidth: 1,
     borderBottomColor: '#EEF1F5',
   },
-  backBtn: { padding: 6 },
-  topTitle: { fontSize: 15, fontWeight: '800', color: '#17253C' },
+  backBtn: {
+    width: 44,
+    height: 44,
+    borderRadius: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  topTitle: {
+    flex: 1,
+    textAlign: 'center',
+    fontSize: 15,
+    fontWeight: '800',
+    color: '#17253C',
+  },
   newBtn: {
     backgroundColor: '#2878E5',
     paddingHorizontal: 12,
-    paddingVertical: 7,
+    minHeight: 38,
+    justifyContent: 'center',
     borderRadius: 9,
   },
   newBtnText: { color: '#FFFFFF', fontSize: 11, fontWeight: '800' },
-  content: { padding: 18, paddingBottom: 36, gap: 12 },
-  heroCard: {
-    backgroundColor: '#173D70',
-    borderRadius: 18,
-    padding: 18,
-    ...heroGradient,
-  },
+  content: { padding: 18, gap: 12 },
+  heroCard: { backgroundColor: '#173D70', borderRadius: 18, padding: 18 },
   heroEyebrow: {
     color: '#BBD2ED',
-    fontSize: 10,
+    fontSize: 9,
     fontWeight: '800',
     letterSpacing: 1.4,
   },
@@ -333,7 +357,8 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: '#E5ECF5',
     paddingHorizontal: 14,
-    paddingVertical: 8,
+    minHeight: 38,
+    justifyContent: 'center',
     borderRadius: 18,
   },
   chipActive: { backgroundColor: '#2878E5', borderColor: '#2878E5' },
@@ -345,7 +370,6 @@ const styles = StyleSheet.create({
     padding: 15,
     borderWidth: 1,
     borderColor: '#EDF0F5',
-    ...glassSurface,
   },
   cardTop: {
     flexDirection: 'row',
@@ -355,63 +379,51 @@ const styles = StyleSheet.create({
   },
   cardMetaCol: { flex: 1 },
   refText: { fontSize: 10, fontWeight: '700', color: '#8995A6' },
-  title: {
-    fontSize: 14,
-    fontWeight: '800',
-    color: '#17253C',
-    marginTop: 3,
-  },
+  title: { fontSize: 14, fontWeight: '800', color: '#17253C', marginTop: 3 },
   upvoteBtn: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 5,
     paddingHorizontal: 12,
-    paddingVertical: 8,
+    minHeight: 40,
     borderRadius: 12,
     borderWidth: 1,
     borderColor: '#CFE1FC',
     backgroundColor: '#EEF5FF',
   },
-  upvoteBtnActive: {
-    backgroundColor: '#2878E5',
-    borderColor: '#2878E5',
-  },
+  upvoteBtnActive: { backgroundColor: '#2878E5', borderColor: '#2878E5' },
   upvoteCount: { fontSize: 12, fontWeight: '800', color: '#2878E5' },
   upvoteCountActive: { color: '#FFFFFF' },
-  metaRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    marginTop: 10,
-  },
-  metaText: { fontSize: 11, color: '#64748B' },
+  metaRow: { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 10 },
+  metaText: { flex: 1, fontSize: 11, color: '#64748B' },
   cardBottom: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
+    gap: 10,
     marginTop: 12,
     paddingTop: 10,
     borderTopWidth: 1,
     borderTopColor: '#F1F5F9',
   },
-  statusPill: { fontSize: 10, color: '#64748B', fontWeight: '600' },
-  detailsLink: { fontSize: 11, fontWeight: '800', color: '#2878E5' },
+  statusPill: { flex: 1, fontSize: 10, color: '#64748B', fontWeight: '600' },
+  detailsLink: { fontSize: 12, fontWeight: '800', color: '#2878E5' },
   stateBox: {
     backgroundColor: '#FFFFFF',
     borderRadius: 16,
     padding: 28,
     alignItems: 'center',
     gap: 8,
-    ...glassSurface,
   },
   stateTitle: { fontSize: 14, fontWeight: '800', color: '#17253C' },
   stateText: { fontSize: 12, color: '#8995A6', textAlign: 'center' },
   retryBtn: {
     marginTop: 6,
     backgroundColor: '#2878E5',
-    paddingHorizontal: 16,
-    paddingVertical: 9,
+    paddingHorizontal: 18,
+    minHeight: 42,
+    justifyContent: 'center',
     borderRadius: 10,
   },
-  retryText: { color: '#FFFFFF', fontSize: 12, fontWeight: '700' },
+  retryText: { color: '#FFFFFF', fontSize: 12, fontWeight: '800' },
 });

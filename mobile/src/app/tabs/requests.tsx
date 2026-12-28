@@ -18,7 +18,8 @@ import {
   StyleSheet,
   View,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { TAP_HIT_SLOP, toFriendlyError } from '@/lib/ui-helpers';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Touchable as TouchableOpacity } from '@/components/ui/touchable';
 import { AppText as Text } from '@/components/ui/app-text';
 import { glassSurface, heroGradient, primaryGradient, screenBackground } from '@/components/ui/glass';
@@ -78,6 +79,7 @@ function getStatusStyle(status: ServiceRequest['status']) {
 }
 
 export default function RequestsScreen() {
+  const insets = useSafeAreaInsets();
   const [selectedFilter, setSelectedFilter] = useState<Filter>('All');
   const [requests, setRequests] = useState<ServiceRequest[]>([]);
   const [queuedItems, setQueuedItems] = useState<QueuedRequestItem[]>([]);
@@ -109,9 +111,7 @@ export default function RequestsScreen() {
       const pending = await getQueuedRequests();
       setQueuedItems(pending);
       setLoadError(
-        error instanceof Error
-          ? error.message
-          : 'Unable to refresh live requests.'
+        toFriendlyError(error, 'Unable to refresh live requests right now.')
       );
     } finally {
       setLoading(false);
@@ -199,7 +199,7 @@ export default function RequestsScreen() {
       <FadeIn style={{ flex: 1 }}>
       <ScrollView
         showsVerticalScrollIndicator={false}
-        contentContainerStyle={styles.container}
+        contentContainerStyle={[styles.container, { paddingBottom: Math.max(insets.bottom, 16) + 88 }]}
         refreshControl={
           <RefreshControl
             refreshing={refreshing}
@@ -266,7 +266,7 @@ export default function RequestsScreen() {
 
                 <TouchableOpacity
                   onPress={() => handleDiscardQueued(item)}
-                  style={styles.discardBtn}
+                  style={styles.discardBtn} hitSlop={TAP_HIT_SLOP}
                 >
                   <Ionicons name="trash-outline" size={16} color="#B45309" />
                 </TouchableOpacity>
