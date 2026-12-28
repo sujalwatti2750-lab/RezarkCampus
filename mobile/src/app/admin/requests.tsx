@@ -17,6 +17,8 @@ import {
   Alert,
   Modal,
   RefreshControl,
+  KeyboardAvoidingView,
+  Platform,
   ScrollView,
   StatusBar,
   StyleSheet,
@@ -449,7 +451,7 @@ const [requests, setRequests] = useState<OperationalRequest[]>([]);
         transparent
         onRequestClose={closeReviewModal}
       >
-        <View style={styles.modalBackdrop}>
+        <KeyboardAvoidingView style={styles.modalBackdrop} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
           <View style={styles.modalCard}>
             <View style={styles.modalHeader}>
               <View style={styles.modalHeaderText}>
@@ -468,9 +470,7 @@ const [requests, setRequests] = useState<OperationalRequest[]>([]);
                 <Ionicons name="close" size={22} color="#172B4D" />
               </TouchableOpacity>
             </View>
-
-            <StatusBar barStyle="dark-content" />
-      <ScrollView showsVerticalScrollIndicator={false}>
+            <ScrollView showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
               {selectedRequest ? (
                 <>
                   <Text style={styles.modalDescription}>
@@ -674,7 +674,7 @@ const [requests, setRequests] = useState<OperationalRequest[]>([]);
               ) : null}
             </ScrollView>
           </View>
-        </View>
+        </KeyboardAvoidingView>
       </Modal>
     </>
   );
