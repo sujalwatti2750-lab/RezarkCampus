@@ -190,14 +190,14 @@ set local role authenticated;
 select set_config('request.jwt.claim.sub', '20000000-0000-4000-8000-000000000005', true);
 select is((select count(*) from public.service_requests), 3::bigint, 'university operator sees requests in authorized university');
 select is((select count(*) from public.service_requests where id = '60000000-0000-4000-8000-000000000004'), 0::bigint, 'university operator cannot see another university request');
-select is((with changed as (
+with changed as (
   update public.services set description = 'Updated by authorized synthetic operator'
   where id = '50000000-0000-4000-8000-000000000001' returning id
-) select count(*) from changed), 1::bigint, 'operator can update service in authorized university');
-select is((with changed as (
+) select is((select count(*) from changed), 1::bigint, 'operator can update service in authorized university');
+with changed as (
   update public.services set description = 'Unauthorized synthetic update'
   where id = '50000000-0000-4000-8000-000000000002' returning id
-) select count(*) from changed), 0::bigint, 'operator cannot update another university service');
+) select is((select count(*) from changed), 0::bigint, 'operator cannot update another university service');
 reset role;
 
 set local role authenticated;
@@ -227,12 +227,12 @@ select throws_ok(
   '42501', null,
   'campus operator cannot move or modify an existing university-wide membership'
 );
-select is((with changed as (
+with changed as (
   update public.service_categories
   set description = 'Unauthorized campus-wide category change'
   where id = '51000000-0000-4000-8000-000000000001'
   returning id
-) select count(*) from changed), 0::bigint,
+) select is((select count(*) from changed), 0::bigint,
   'campus operator cannot manage a university-wide category');
 select throws_ok(
   $$select public.manage_university_membership(
@@ -264,12 +264,12 @@ select lives_ok(
   )$$,
   'university-wide operator can manage a university-wide membership'
 );
-select is((with changed as (
+with changed as (
   update public.service_categories
   set description = 'Updated by university-wide operator'
   where id = '51000000-0000-4000-8000-000000000001'
   returning id
-) select count(*) from changed), 1::bigint,
+) select is((select count(*) from changed), 1::bigint,
   'university-wide operator can manage a university-wide category');
 reset role;
 
@@ -310,7 +310,7 @@ select throws_ok(
   '42501', null,
   'campus student cannot combine a request campus with another campus service'
 );
-select is((with created as (
+with created as (
   insert into public.service_requests (
     university_id, student_id, service_id, title, description, building, status
   ) values (
@@ -319,11 +319,11 @@ select is((with created as (
     '50000000-0000-4000-8000-000000000003',
     'Same campus request', 'Campus is derived from the active membership.', 'A1 Hall', 'submitted'
   ) returning campus_id
-) select campus_id::text from created),
+) select is((select campus_id::text from created),
   '31000000-0000-4000-8000-000000000001',
   'campus student creates a valid same-campus request without sending campus_id'
 );
-select is((with created as (
+with created as (
   insert into public.service_requests (
     university_id, student_id, service_id, title, description, building, status
   ) values (
@@ -332,7 +332,7 @@ select is((with created as (
     '50000000-0000-4000-8000-000000000005',
     'University-wide service request', 'Tenant-wide service remains available.', 'A1 Hall', 'submitted'
   ) returning campus_id
-) select campus_id::text from created),
+) select is((select campus_id::text from created),
   '31000000-0000-4000-8000-000000000001',
   'campus student can request a university-wide service at their campus'
 );
@@ -428,7 +428,7 @@ where id = '30000000-0000-4000-8000-000000000001';
 
 set local role authenticated;
 select set_config('request.jwt.claim.sub', '20000000-0000-4000-8000-000000000001', true);
-select ok((with created as (
+with created as (
   insert into public.service_requests (
     university_id, student_id, service_id, title, description, building, status
   ) values (
@@ -437,10 +437,10 @@ select ok((with created as (
     '50000000-0000-4000-8000-000000000005',
     'Global service request', 'University-wide member uses a global service.', 'Main Hall', 'submitted'
   ) returning campus_id
-) select campus_id is null from created),
+) select ok((select campus_id is null from created),
   'university-wide member retains university-wide service request behavior'
 );
-select is((with created as (
+with created as (
   insert into public.service_requests (
     university_id, student_id, service_id, title, description, building, status
   ) values (
@@ -449,7 +449,7 @@ select is((with created as (
     '50000000-0000-4000-8000-000000000004',
     'Derived campus request', 'Service campus is derived for the legacy client.', 'A2 Hall', 'submitted'
   ) returning campus_id
-) select campus_id::text from created),
+) select is((select campus_id::text from created),
   '31000000-0000-4000-8000-000000000002',
   'university-wide member can use the existing client contract with a campus service'
 );

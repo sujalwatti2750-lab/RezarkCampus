@@ -12,6 +12,7 @@ import {
   View,
 } from 'react-native';
 import { supabase } from '@/lib/supabase';
+import { SAFETY_AND_HOSTEL_ENABLED } from '@/lib/feature-flags';
 
 const quickActions = [
   {
@@ -148,7 +149,14 @@ export default function AdminDashboard() {
       </View>
 
       <View style={styles.actionGrid}>
-        {quickActions.map((item) => (
+        {quickActions
+          .filter(
+            (item) =>
+              SAFETY_AND_HOSTEL_ENABLED ||
+              (item.route !== '/admin/compliance-vault' &&
+                item.route !== '/admin/hostel-operations')
+          )
+          .map((item) => (
           <TouchableOpacity
             key={item.title}
             style={styles.actionCard}
