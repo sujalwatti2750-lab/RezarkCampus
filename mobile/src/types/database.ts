@@ -79,6 +79,195 @@ export type Database = {
           },
         ]
       }
+      anti_ragging_cases: {
+        Row: {
+          accused_department: string | null
+          campus_id: string | null
+          channel: string
+          committee_minutes_summary: string | null
+          created_at: string
+          evidence_storage_paths: string[]
+          exif_stripped: boolean
+          helpline_reference: string
+          id: string
+          incident_type: string
+          is_penal_offence: boolean
+          location_summary: string | null
+          police_escalation_due_at: string | null
+          police_reported_at: string | null
+          reporter_id: string
+          status: string
+          summary: string
+          university_id: string
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          accused_department?: string | null
+          campus_id?: string | null
+          channel?: string
+          committee_minutes_summary?: string | null
+          created_at?: string
+          evidence_storage_paths?: string[]
+          exif_stripped?: boolean
+          helpline_reference?: string
+          id?: string
+          incident_type?: string
+          is_penal_offence?: boolean
+          location_summary?: string | null
+          police_escalation_due_at?: string | null
+          police_reported_at?: string | null
+          reporter_id?: string
+          status?: string
+          summary: string
+          university_id: string
+          updated_at?: string
+        }
+        Update: {
+          accused_department?: string | null
+          campus_id?: string | null
+          channel?: string
+          committee_minutes_summary?: string | null
+          created_at?: string
+          evidence_storage_paths?: string[]
+          exif_stripped?: boolean
+          helpline_reference?: string
+          id?: string
+          incident_type?: string
+          is_penal_offence?: boolean
+          location_summary?: string | null
+          police_escalation_due_at?: string | null
+          police_reported_at?: string | null
+          reporter_id?: string
+          status?: string
+          summary?: string
+          university_id?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "anti_ragging_cases_campus_id_fkey"
+            columns: ["campus_id"]
+            isOneToOne: false
+            referencedRelation: "campuses"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "anti_ragging_cases_university_id_fkey"
+            columns: ["university_id"]
+            isOneToOne: false
+            referencedRelation: "universities"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      anti_ragging_committee_members: {
+        Row: {
+          campus_id: string | null
+          committee_role: string
+          created_at: string
+          department_scope: string | null
+          id: string
+          is_active: boolean
+          university_id: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          campus_id?: string | null
+          committee_role?: string
+          created_at?: string
+          department_scope?: string | null
+          id?: string
+          is_active?: boolean
+          university_id: string
+          user_id: string
+        }
+        Update: {
+          campus_id?: string | null
+          committee_role?: string
+          created_at?: string
+          department_scope?: string | null
+          id?: string
+          is_active?: boolean
+          university_id?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "anti_ragging_committee_members_campus_id_fkey"
+            columns: ["campus_id"]
+            isOneToOne: false
+            referencedRelation: "campuses"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "anti_ragging_committee_members_university_id_fkey"
+            columns: ["university_id"]
+            isOneToOne: false
+            referencedRelation: "universities"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      anti_ragging_undertakings: {
+        Row: {
+          academic_year: string
+          campus_id: string | null
+          external_reference_code: string | null
+          hostel_block: string | null
+          id: string
+          parent_signed_at: string | null
+          status: string
+          student_signed_at: string | null
+          university_id: string
+          updated_at: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          academic_year: string
+          campus_id?: string | null
+          external_reference_code?: string | null
+          hostel_block?: string | null
+          id?: string
+          parent_signed_at?: string | null
+          status?: string
+          student_signed_at?: string | null
+          university_id: string
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          academic_year?: string
+          campus_id?: string | null
+          external_reference_code?: string | null
+          hostel_block?: string | null
+          id?: string
+          parent_signed_at?: string | null
+          status?: string
+          student_signed_at?: string | null
+          university_id?: string
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "anti_ragging_undertakings_campus_id_fkey"
+            columns: ["campus_id"]
+            isOneToOne: false
+            referencedRelation: "campuses"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "anti_ragging_undertakings_university_id_fkey"
+            columns: ["university_id"]
+            isOneToOne: false
+            referencedRelation: "universities"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       audit_events: {
         Row: {
           action: string
@@ -305,6 +494,138 @@ export type Database = {
           },
         ]
       }
+      compliance_drill_logs: {
+        Row: {
+          building: string
+          campus_id: string | null
+          conducted_at: string
+          drill_type: string
+          evidence_storage_path: string | null
+          id: string
+          notes: string | null
+          participants_count: number | null
+          recorded_by: string
+          university_id: string
+          vault_item_id: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          building: string
+          campus_id?: string | null
+          conducted_at?: string
+          drill_type?: string
+          evidence_storage_path?: string | null
+          id?: string
+          notes?: string | null
+          participants_count?: number | null
+          recorded_by?: string
+          university_id: string
+          vault_item_id?: string | null
+        }
+        Update: {
+          building?: string
+          campus_id?: string | null
+          conducted_at?: string
+          drill_type?: string
+          evidence_storage_path?: string | null
+          id?: string
+          notes?: string | null
+          participants_count?: number | null
+          recorded_by?: string
+          university_id?: string
+          vault_item_id?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "compliance_drill_logs_campus_id_fkey"
+            columns: ["campus_id"]
+            isOneToOne: false
+            referencedRelation: "campuses"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "compliance_drill_logs_university_id_fkey"
+            columns: ["university_id"]
+            isOneToOne: false
+            referencedRelation: "universities"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "compliance_drill_logs_vault_item_id_fkey"
+            columns: ["vault_item_id"]
+            isOneToOne: false
+            referencedRelation: "compliance_vault_items"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      compliance_vault_items: {
+        Row: {
+          campus_id: string | null
+          created_at: string
+          created_by: string
+          doc_type: string
+          expires_on: string | null
+          framework: string
+          id: string
+          issued_on: string | null
+          reference_number: string | null
+          status: string
+          storage_path: string | null
+          title: string
+          university_id: string
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          campus_id?: string | null
+          created_at?: string
+          created_by?: string
+          doc_type: string
+          expires_on?: string | null
+          framework: string
+          id?: string
+          issued_on?: string | null
+          reference_number?: string | null
+          status?: string
+          storage_path?: string | null
+          title: string
+          university_id: string
+          updated_at?: string
+        }
+        Update: {
+          campus_id?: string | null
+          created_at?: string
+          created_by?: string
+          doc_type?: string
+          expires_on?: string | null
+          framework?: string
+          id?: string
+          issued_on?: string | null
+          reference_number?: string | null
+          status?: string
+          storage_path?: string | null
+          title?: string
+          university_id?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "compliance_vault_items_campus_id_fkey"
+            columns: ["campus_id"]
+            isOneToOne: false
+            referencedRelation: "campuses"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "compliance_vault_items_university_id_fkey"
+            columns: ["university_id"]
+            isOneToOne: false
+            referencedRelation: "universities"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       consent_records: {
         Row: {
           granted: boolean
@@ -450,6 +771,143 @@ export type Database = {
             columns: ["user_id"]
             isOneToOne: false
             referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      hostel_outpasses: {
+        Row: {
+          actual_return_at: string | null
+          campus_id: string | null
+          created_at: string
+          depart_at: string
+          expected_return_at: string
+          hostel_block: string
+          id: string
+          pass_type: string
+          reason: string
+          requires_academic_hod_approval: boolean
+          reviewed_at: string | null
+          reviewed_by: string | null
+          room: string
+          status: string
+          student_id: string
+          university_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          actual_return_at?: string | null
+          campus_id?: string | null
+          created_at?: string
+          depart_at: string
+          expected_return_at: string
+          hostel_block: string
+          id?: string
+          pass_type?: string
+          reason: string
+          requires_academic_hod_approval?: boolean
+          reviewed_at?: string | null
+          reviewed_by?: string | null
+          room: string
+          status?: string
+          student_id?: string
+          university_id: string
+        }
+        Update: {
+          actual_return_at?: string | null
+          campus_id?: string | null
+          created_at?: string
+          depart_at?: string
+          expected_return_at?: string
+          hostel_block?: string
+          id?: string
+          pass_type?: string
+          reason?: string
+          requires_academic_hod_approval?: boolean
+          reviewed_at?: string | null
+          reviewed_by?: string | null
+          room?: string
+          status?: string
+          student_id?: string
+          university_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "hostel_outpasses_campus_id_fkey"
+            columns: ["campus_id"]
+            isOneToOne: false
+            referencedRelation: "campuses"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "hostel_outpasses_university_id_fkey"
+            columns: ["university_id"]
+            isOneToOne: false
+            referencedRelation: "universities"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      night_roll_exceptions: {
+        Row: {
+          campus_id: string | null
+          created_at: string
+          escalated_to_warden: boolean
+          hostel_block: string
+          id: string
+          logged_by: string
+          notes: string | null
+          reason: string
+          resolved_at: string | null
+          roll_date: string
+          room: string
+          student_id: string
+          university_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          campus_id?: string | null
+          created_at?: string
+          escalated_to_warden?: boolean
+          hostel_block: string
+          id?: string
+          logged_by?: string
+          notes?: string | null
+          reason?: string
+          resolved_at?: string | null
+          roll_date?: string
+          room: string
+          student_id: string
+          university_id: string
+        }
+        Update: {
+          campus_id?: string | null
+          created_at?: string
+          escalated_to_warden?: boolean
+          hostel_block?: string
+          id?: string
+          logged_by?: string
+          notes?: string | null
+          reason?: string
+          resolved_at?: string | null
+          roll_date?: string
+          room?: string
+          student_id?: string
+          university_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "night_roll_exceptions_campus_id_fkey"
+            columns: ["campus_id"]
+            isOneToOne: false
+            referencedRelation: "campuses"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "night_roll_exceptions_university_id_fkey"
+            columns: ["university_id"]
+            isOneToOne: false
+            referencedRelation: "universities"
             referencedColumns: ["id"]
           },
         ]
@@ -783,6 +1241,143 @@ export type Database = {
           },
           {
             foreignKeyName: "request_upvotes_university_id_fkey"
+            columns: ["university_id"]
+            isOneToOne: false
+            referencedRelation: "universities"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      room_change_requests: {
+        Row: {
+          campus_id: string | null
+          created_at: string
+          current_block: string
+          current_room: string
+          id: string
+          reason: string
+          requested_block: string
+          requested_room: string | null
+          reviewed_by: string | null
+          roommate_impact_note: string | null
+          status: string
+          student_id: string
+          university_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          campus_id?: string | null
+          created_at?: string
+          current_block: string
+          current_room: string
+          id?: string
+          reason: string
+          requested_block: string
+          requested_room?: string | null
+          reviewed_by?: string | null
+          roommate_impact_note?: string | null
+          status?: string
+          student_id?: string
+          university_id: string
+        }
+        Update: {
+          campus_id?: string | null
+          created_at?: string
+          current_block?: string
+          current_room?: string
+          id?: string
+          reason?: string
+          requested_block?: string
+          requested_room?: string | null
+          reviewed_by?: string | null
+          roommate_impact_note?: string | null
+          status?: string
+          student_id?: string
+          university_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "room_change_requests_campus_id_fkey"
+            columns: ["campus_id"]
+            isOneToOne: false
+            referencedRelation: "campuses"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "room_change_requests_university_id_fkey"
+            columns: ["university_id"]
+            isOneToOne: false
+            referencedRelation: "universities"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      room_handover_checklists: {
+        Row: {
+          campus_id: string | null
+          created_at: string
+          electrical_ok: boolean
+          furniture_ok: boolean
+          handover_type: string
+          hostel_block: string
+          id: string
+          keys_returned: boolean
+          notes: string | null
+          photo_storage_paths: string[]
+          plumbing_ok: boolean
+          room: string
+          student_id: string
+          university_id: string
+          verified_at: string | null
+          verified_by: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          campus_id?: string | null
+          created_at?: string
+          electrical_ok?: boolean
+          furniture_ok?: boolean
+          handover_type?: string
+          hostel_block: string
+          id?: string
+          keys_returned?: boolean
+          notes?: string | null
+          photo_storage_paths?: string[]
+          plumbing_ok?: boolean
+          room: string
+          student_id: string
+          university_id: string
+          verified_at?: string | null
+          verified_by?: string | null
+        }
+        Update: {
+          campus_id?: string | null
+          created_at?: string
+          electrical_ok?: boolean
+          furniture_ok?: boolean
+          handover_type?: string
+          hostel_block?: string
+          id?: string
+          keys_returned?: boolean
+          notes?: string | null
+          photo_storage_paths?: string[]
+          plumbing_ok?: boolean
+          room?: string
+          student_id?: string
+          university_id?: string
+          verified_at?: string | null
+          verified_by?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "room_handover_checklists_campus_id_fkey"
+            columns: ["campus_id"]
+            isOneToOne: false
+            referencedRelation: "campuses"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "room_handover_checklists_university_id_fkey"
             columns: ["university_id"]
             isOneToOne: false
             referencedRelation: "universities"
@@ -1272,6 +1867,21 @@ export type Database = {
         Returns: string
       }
       redeem_admin_invitation: { Args: { p_token: string }; Returns: string }
+      report_anti_ragging_case: {
+        Args: {
+          p_accused_department?: string
+          p_campus_id?: string
+          p_channel?: string
+          p_evidence_storage_paths?: string[]
+          p_exif_stripped?: boolean
+          p_incident_type?: string
+          p_is_penal_offence?: boolean
+          p_location_summary?: string
+          p_summary?: string
+          p_university_id: string
+        }
+        Returns: string
+      }
       revoke_admin_invitation: {
         Args: { p_invitation_id: string }
         Returns: undefined
