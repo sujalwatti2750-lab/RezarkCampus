@@ -6,15 +6,26 @@ import {
   Alert,
   FlatList,
   Image,
+  KeyboardAvoidingView,
   Modal,
+  Platform,
   Pressable,
   RefreshControl,
   ScrollView,
+  StatusBar,
   StyleSheet,
   TextInput,
   View,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { AppText as Text } from '@/components/ui/app-text';
+import { FadeIn } from '@/components/ui/fade-in';
+import {
+  glassSurface,
+  primaryGradient,
+  screenBackground,
+} from '@/components/ui/glass';
 import {
   createFoodReview,
   deleteFoodReview,
@@ -25,9 +36,6 @@ import {
   updateFoodReview,
 } from '@/lib/food-reviews';
 import { supabase } from '@/lib/supabase';
-import { AppText as Text } from '@/components/ui/app-text';
-import { glassSurface, primaryGradient, screenBackground } from '@/components/ui/glass';
-import { FadeIn } from '@/components/ui/fade-in';
 
 type MealFilter = MealType | 'all';
 
@@ -38,6 +46,8 @@ type SelectedPhoto = {
   uri: string;
 };
 
+const TAP_HIT_SLOP = { top: 10, bottom: 10, left: 10, right: 10 } as const;
+
 const MEALS: { label: string; value: MealFilter }[] = [
   { label: 'All', value: 'all' },
   { label: 'Breakfast', value: 'breakfast' },
@@ -45,13 +55,7 @@ const MEALS: { label: string; value: MealFilter }[] = [
   { label: 'Dinner', value: 'dinner' },
 ];
 
-
-const HOSTELS = [
-  'Hostel 1',
-  'Hostel 2',
-  'Hostel 3',
-  'Hostel 4',
-];
+const HOSTELS = ['Hostel 1', 'Hostel 2', 'Hostel 3', 'Hostel 4'];
 
 const EMPTY_FORM = {
   foodName: '',
@@ -63,16 +67,19 @@ const EMPTY_FORM = {
 };
 
 export default function FoodScreen() {
+  const insets = useSafeAreaInsets();
   const [reviews, setReviews] = useState<FoodReview[]>([]);
   const [filter, setFilter] = useState<MealFilter>('all');
   const [myUserId, setMyUserId] = useState('');
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
   const [modalVisible, setModalVisible] = useState(false);
   const [editingReview, setEditingReview] = useState<FoodReview | null>(null);
   const [form, setForm] = useState(EMPTY_FORM);
+  const [formError, setFormError] = useState<string | null>(null);
   const [photo, setPhoto] = useState<SelectedPhoto | null>(null);
   const [existingPhotoUrl, setExistingPhotoUrl] = useState('');
 
@@ -90,10 +97,12 @@ export default function FoodScreen() {
 
       const data = await getFoodReviews(filter);
       setReviews(data);
+      setLoadError(null);
     } catch (error) {
-      Alert.alert(
-        'Unable to load reviews',
-        error instanceof Error ? error.message : 'Please try again.'
+      setLoadError(
+        error instanceof Error
+          ? error.message
+          : 'Unable to load reviews right now. Please try again.'
       );
     }
   }, [filter]);
@@ -102,7 +111,6 @@ export default function FoodScreen() {
     let mounted = true;
 
     async function initialLoad() {
-      setLoading(true);
       try {
         const {
           data: { user },
@@ -115,12 +123,16 @@ export default function FoodScreen() {
         if (mounted) setMyUserId(user.id);
 
         const data = await getFoodReviews(filter);
-        if (mounted) setReviews(data);
+        if (mounted) {
+          setReviews(data);
+          setLoadError(null);
+        }
       } catch (error) {
         if (mounted) {
-          Alert.alert(
-            'Unable to load reviews',
-            error instanceof Error ? error.message : 'Please try again.'
+          setLoadError(
+            error instanceof Error
+              ? error.message
+              : 'Unable to load reviews right now. Please try again.'
           );
         }
       } finally {
@@ -128,12 +140,19 @@ export default function FoodScreen() {
       }
     }
 
-    initialLoad();
+    void initialLoad();
 
     return () => {
       mounted = false;
     };
   }, [filter]);
+
+  const handleSelectFilter = (nextFilter: MealFilter) => {
+    if (nextFilter === filter) return;
+    setLoading(true);
+    setLoadError(null);
+    setFilter(nextFilter);
+  };
 
   const refresh = async () => {
     setRefreshing(true);
@@ -141,9 +160,24 @@ export default function FoodScreen() {
     setRefreshing(false);
   };
 
+  const retryLoad = async () => {
+    setLoading(true);
+    setLoadError(null);
+    await loadReviews();
+    setLoading(false);
+  };
+
+  const closeModal = () => {
+    if (!saving) {
+      setModalVisible(false);
+      setFormError(null);
+    }
+  };
+
   const openNewReview = () => {
     setEditingReview(null);
     setForm(EMPTY_FORM);
+    setFormError(null);
     setPhoto(null);
     setExistingPhotoUrl('');
     setModalVisible(true);
@@ -162,6 +196,7 @@ export default function FoodScreen() {
         rating: review.rating,
         reviewText: review.review_text,
       });
+      setFormError(null);
       setPhoto(null);
       setExistingPhotoUrl(review.photo_url);
       setModalVisible(true);
@@ -197,7 +232,7 @@ export default function FoodScreen() {
     const asset = result.assets[0];
 
     if (!asset.base64) {
-      Alert.alert('Photo error', 'Could not read the selected image.');
+      setFormError('Could not read the selected image. Try another photo.');
       return;
     }
 
@@ -210,17 +245,18 @@ export default function FoodScreen() {
           : 'jpg';
 
     if (!['image/jpeg', 'image/png', 'image/webp'].includes(mimeType)) {
-      Alert.alert('Unsupported image', 'Choose a JPG, PNG or WebP image.');
+      setFormError('Choose a JPG, PNG, or WebP image.');
       return;
     }
 
     const approximateSize = (asset.base64.length * 3) / 4;
 
     if (approximateSize > 5 * 1024 * 1024) {
-      Alert.alert('Image too large', 'Choose an image smaller than 5 MB.');
+      setFormError('Choose an image smaller than 5 MB.');
       return;
     }
 
+    setFormError(null);
     setPhoto({
       base64: asset.base64,
       mimeType,
@@ -236,15 +272,16 @@ export default function FoodScreen() {
       !form.roomNumber.trim() ||
       !form.reviewText.trim()
     ) {
-      Alert.alert('Missing details', 'Please complete all fields.');
+      setFormError('Please complete all required fields.');
       return;
     }
 
     if (!editingReview && !photo) {
-      Alert.alert('Photo required', 'Please add a photo of the food.');
+      setFormError('Please attach a photo of the food.');
       return;
     }
 
+    setFormError(null);
     setSaving(true);
 
     try {
@@ -278,12 +315,15 @@ export default function FoodScreen() {
 
       Alert.alert(
         'Success',
-        editingReview ? 'Your review has been updated.' : 'Your review has been published.'
+        editingReview
+          ? 'Your review has been updated.'
+          : 'Your review has been published.'
       );
     } catch (error) {
-      Alert.alert(
-        'Could not save review',
-        error instanceof Error ? error.message : 'Please try again.'
+      setFormError(
+        error instanceof Error
+          ? error.message
+          : 'Could not save review. Please try again.'
       );
     } finally {
       setSaving(false);
@@ -332,17 +372,25 @@ export default function FoodScreen() {
         <View style={styles.reviewContent}>
           <View style={styles.reviewTopRow}>
             <View style={styles.flex}>
-              <Text style={styles.foodName}>{item.food_name}</Text>
-              <Text style={styles.hostelName}>{item.hostel_name}</Text>
+              <Text style={styles.foodName} numberOfLines={2}>
+                {item.food_name}
+              </Text>
+              <Text style={styles.hostelName} numberOfLines={1}>
+                {item.hostel_name}
+              </Text>
             </View>
-            <Text style={styles.rating}>★ {item.rating}/5</Text>
+            <Text style={styles.rating}>
+              {'\u2605'} {item.rating}/5
+            </Text>
           </View>
 
           <View style={styles.metaRow}>
             <Text style={styles.mealBadge}>
               {item.meal_type.toUpperCase()}
             </Text>
-            <Text style={styles.reviewer}>By {item.reviewer_name}</Text>
+            <Text style={styles.reviewer} numberOfLines={1}>
+              By {item.reviewer_name}
+            </Text>
           </View>
 
           <Text style={styles.reviewText}>{item.review_text}</Text>
@@ -352,11 +400,12 @@ export default function FoodScreen() {
               {new Date(item.created_at).toLocaleDateString()}
             </Text>
 
-            {isOwner && (
+            {isOwner ? (
               <View style={styles.ownerActions}>
                 <Pressable
                   style={styles.actionButton}
-                  onPress={() => openEditReview(item)}
+                  hitSlop={TAP_HIT_SLOP}
+                  onPress={() => void openEditReview(item)}
                 >
                   <Ionicons name="create-outline" size={17} color="#1765CC" />
                   <Text style={styles.editText}>Edit</Text>
@@ -364,13 +413,14 @@ export default function FoodScreen() {
 
                 <Pressable
                   style={styles.actionButton}
+                  hitSlop={TAP_HIT_SLOP}
                   onPress={() => confirmDelete(item)}
                 >
                   <Ionicons name="trash-outline" size={17} color="#D83B45" />
                   <Text style={styles.deleteText}>Delete</Text>
                 </Pressable>
               </View>
-            )}
+            ) : null}
           </View>
         </View>
       </View>
@@ -379,24 +429,43 @@ export default function FoodScreen() {
 
   return (
     <View style={styles.container}>
-      <View style={styles.header}>
-        <View>
-          <Text style={styles.heading}>Campus Food</Text>
-          <Text style={styles.subtitle}>Discover what students are eating</Text>
+      <StatusBar barStyle="dark-content" />
+
+      <View
+        style={[
+          styles.header,
+          { paddingTop: Math.max(insets.top, 12) + 12 },
+        ]}
+      >
+        <View style={styles.headerTextCol}>
+          <Text style={styles.heading} numberOfLines={1}>
+            Campus Food
+          </Text>
+          <Text style={styles.subtitle} numberOfLines={1}>
+            Discover what students are eating
+          </Text>
         </View>
 
-        <Pressable style={styles.addButton} onPress={openNewReview}>
-          <Ionicons name="add" size={22} color="#FFFFFF" />
+        <Pressable
+          style={styles.addButton}
+          hitSlop={TAP_HIT_SLOP}
+          onPress={openNewReview}
+        >
+          <Ionicons name="add" size={20} color="#FFFFFF" />
           <Text style={styles.addButtonText}>Review</Text>
         </Pressable>
       </View>
 
       <View style={styles.filters}>
-        <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={styles.filterContent}
+        >
           {MEALS.map((meal) => (
             <Pressable
               key={meal.value}
-              onPress={() => setFilter(meal.value)}
+              onPress={() => handleSelectFilter(meal.value)}
               style={[
                 styles.filterChip,
                 filter === meal.value && styles.activeFilter,
@@ -413,7 +482,6 @@ export default function FoodScreen() {
             </Pressable>
           ))}
         </ScrollView>
-
       </View>
 
       {loading ? (
@@ -421,14 +489,30 @@ export default function FoodScreen() {
           <ActivityIndicator size="large" color="#1765CC" />
           <Text style={styles.loadingText}>Loading food reviews...</Text>
         </View>
+      ) : loadError && reviews.length === 0 ? (
+        <View style={styles.empty}>
+          <Ionicons name="alert-circle-outline" size={44} color="#D83B45" />
+          <Text style={styles.emptyTitle}>Could not load reviews</Text>
+          <Text style={styles.emptyText}>{loadError}</Text>
+          <Pressable style={styles.emptyButton} onPress={() => void retryLoad()}>
+            <Text style={styles.emptyButtonText}>Retry</Text>
+          </Pressable>
+        </View>
       ) : (
         <FlatList
           data={reviews}
           keyExtractor={(item) => item.id}
           renderItem={renderReview}
-          contentContainerStyle={styles.feed}
+          contentContainerStyle={[
+            styles.feed,
+            { paddingBottom: Math.max(insets.bottom, 16) + 92 },
+          ]}
           refreshControl={
-            <RefreshControl refreshing={refreshing} onRefresh={refresh} />
+            <RefreshControl
+              refreshing={refreshing}
+              onRefresh={() => void refresh()}
+              tintColor="#1765CC"
+            />
           }
           ListEmptyComponent={
             <View style={styles.empty}>
@@ -449,158 +533,202 @@ export default function FoodScreen() {
         visible={modalVisible}
         animationType="slide"
         presentationStyle="pageSheet"
-        onRequestClose={() => setModalVisible(false)}
+        onRequestClose={closeModal}
       >
-        <View style={styles.modalContainer}>
-          <View style={styles.modalHeader}>
-            <Text style={styles.modalTitle}>
+        <KeyboardAvoidingView
+          style={styles.modalContainer}
+          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        >
+          <View
+            style={[
+              styles.modalHeader,
+              { paddingTop: Math.max(insets.top, 12) + 12 },
+            ]}
+          >
+            <Text style={styles.modalTitle} numberOfLines={1}>
               {editingReview ? 'Edit review' : 'Write a review'}
             </Text>
-            <Pressable onPress={() => setModalVisible(false)}>
-              <Ionicons name="close" size={27} color="#253247" />
+            <Pressable
+              style={styles.modalCloseBtn}
+              hitSlop={TAP_HIT_SLOP}
+              disabled={saving}
+              onPress={closeModal}
+            >
+              <Ionicons name="close" size={24} color="#253247" />
             </Pressable>
           </View>
 
-          <FadeIn style={{ flex: 1 }}>
-          <ScrollView
-            keyboardShouldPersistTaps="handled"
-            contentContainerStyle={styles.form}
-          >
-            <Text style={styles.inputLabel}>Food name *</Text>
-            <TextInput
-              value={form.foodName}
-              onChangeText={(value) =>
-                setForm((current) => ({ ...current, foodName: value }))
-              }
-              placeholder="e.g. Paneer, Dal Rice"
-              style={styles.input}
-            />
-
-            <Text style={styles.inputLabel}>Hostel *</Text>
-            <View style={styles.optionRow}>
-              {HOSTELS.map((hostel) => (
-                <Pressable
-                  key={hostel}
-                  onPress={() =>
-                    setForm((current) => ({ ...current, hostelName: hostel }))
-                  }
-                  style={[
-                    styles.option,
-                    form.hostelName === hostel && styles.selectedOption,
-                  ]}
-                >
-                  <Text
-                    style={[
-                      styles.optionText,
-                      form.hostelName === hostel && styles.selectedOptionText,
-                    ]}
-                  >
-                    {hostel}
-                  </Text>
-                </Pressable>
-              ))}
-            </View>
-
-            <Text style={styles.inputLabel}>Room number (private) *</Text>
-            <TextInput
-              value={form.roomNumber}
-              onChangeText={(value) =>
-                setForm((current) => ({ ...current, roomNumber: value }))
-              }
-              placeholder="Your room number"
-              style={styles.input}
-            />
-            <Text style={styles.helperText}>
-              Your room number is stored privately and is not shown on reviews.
-            </Text>
-
-            <Text style={styles.inputLabel}>Meal *</Text>
-            <View style={styles.optionRow}>
-              {(['breakfast', 'lunch', 'dinner'] as MealType[]).map((meal) => (
-                <Pressable
-                  key={meal}
-                  onPress={() =>
-                    setForm((current) => ({ ...current, mealType: meal }))
-                  }
-                  style={[
-                    styles.option,
-                    form.mealType === meal && styles.selectedOption,
-                  ]}
-                >
-                  <Text
-                    style={[
-                      styles.optionText,
-                      form.mealType === meal && styles.selectedOptionText,
-                    ]}
-                  >
-                    {meal.charAt(0).toUpperCase() + meal.slice(1)}
-                  </Text>
-                </Pressable>
-              ))}
-            </View>
-
-            <Text style={styles.inputLabel}>Rating *</Text>
-            <View style={styles.stars}>
-              {[1, 2, 3, 4, 5].map((star) => (
-                <Pressable
-                  key={star}
-                  onPress={() =>
-                    setForm((current) => ({ ...current, rating: star }))
-                  }
-                >
-                  <Ionicons
-                    name={star <= form.rating ? 'star' : 'star-outline'}
-                    size={34}
-                    color="#F4B740"
-                  />
-                </Pressable>
-              ))}
-            </View>
-
-            <Text style={styles.inputLabel}>Food photo *</Text>
-            <Pressable style={styles.photoPicker} onPress={choosePhoto}>
-              {photo?.uri || existingPhotoUrl ? (
-                <Image
-                  source={{ uri: photo?.uri || existingPhotoUrl }}
-                  style={styles.previewImage}
-                />
-              ) : (
-                <>
-                  <Ionicons name="camera-outline" size={30} color="#1765CC" />
-                  <Text style={styles.photoText}>Choose food photo</Text>
-                  <Text style={styles.helperText}>JPG, PNG or WebP · Max 5 MB</Text>
-                </>
-              )}
-            </Pressable>
-
-            <Text style={styles.inputLabel}>Your review *</Text>
-            <TextInput
-              value={form.reviewText}
-              onChangeText={(value) =>
-                setForm((current) => ({ ...current, reviewText: value }))
-              }
-              placeholder="Describe the taste, quality and quantity..."
-              multiline
-              textAlignVertical="top"
-              style={[styles.input, styles.reviewInput]}
-            />
-
-            <Pressable
-              style={[styles.submitButton, saving && styles.disabledButton]}
-              onPress={submitReview}
-              disabled={saving}
+          <FadeIn style={styles.flex}>
+            <ScrollView
+              keyboardShouldPersistTaps="handled"
+              showsVerticalScrollIndicator={false}
+              contentContainerStyle={[
+                styles.form,
+                { paddingBottom: Math.max(insets.bottom, 16) + 36 },
+              ]}
             >
-              {saving ? (
-                <ActivityIndicator color="#FFFFFF" />
-              ) : (
-                <Text style={styles.submitText}>
-                  {editingReview ? 'Save changes' : 'Publish review'}
-                </Text>
-              )}
-            </Pressable>
-          </ScrollView>
+              <Text style={styles.inputLabel}>Food name *</Text>
+              <TextInput
+                value={form.foodName}
+                onChangeText={(value) => {
+                  setForm((current) => ({ ...current, foodName: value }));
+                  if (formError) setFormError(null);
+                }}
+                placeholder="e.g. Paneer, Dal Rice"
+                placeholderTextColor="#9AA5B4"
+                style={styles.input}
+              />
+
+              <Text style={styles.inputLabel}>Hostel *</Text>
+              <View style={styles.optionRow}>
+                {HOSTELS.map((hostel) => (
+                  <Pressable
+                    key={hostel}
+                    onPress={() => {
+                      setForm((current) => ({
+                        ...current,
+                        hostelName: hostel,
+                      }));
+                      if (formError) setFormError(null);
+                    }}
+                    style={[
+                      styles.option,
+                      form.hostelName === hostel && styles.selectedOption,
+                    ]}
+                  >
+                    <Text
+                      style={[
+                        styles.optionText,
+                        form.hostelName === hostel && styles.selectedOptionText,
+                      ]}
+                    >
+                      {hostel}
+                    </Text>
+                  </Pressable>
+                ))}
+              </View>
+
+              <Text style={styles.inputLabel}>Room number (private) *</Text>
+              <TextInput
+                value={form.roomNumber}
+                onChangeText={(value) => {
+                  setForm((current) => ({ ...current, roomNumber: value }));
+                  if (formError) setFormError(null);
+                }}
+                placeholder="Your room number"
+                placeholderTextColor="#9AA5B4"
+                style={styles.input}
+              />
+              <Text style={styles.helperText}>
+                Your room number is stored privately and is not shown on
+                reviews.
+              </Text>
+
+              <Text style={styles.inputLabel}>Meal *</Text>
+              <View style={styles.optionRow}>
+                {(['breakfast', 'lunch', 'dinner'] as MealType[]).map(
+                  (meal) => (
+                    <Pressable
+                      key={meal}
+                      onPress={() =>
+                        setForm((current) => ({ ...current, mealType: meal }))
+                      }
+                      style={[
+                        styles.option,
+                        form.mealType === meal && styles.selectedOption,
+                      ]}
+                    >
+                      <Text
+                        style={[
+                          styles.optionText,
+                          form.mealType === meal && styles.selectedOptionText,
+                        ]}
+                      >
+                        {meal.charAt(0).toUpperCase() + meal.slice(1)}
+                      </Text>
+                    </Pressable>
+                  )
+                )}
+              </View>
+
+              <Text style={styles.inputLabel}>Rating *</Text>
+              <View style={styles.stars}>
+                {[1, 2, 3, 4, 5].map((star) => (
+                  <Pressable
+                    key={star}
+                    hitSlop={TAP_HIT_SLOP}
+                    onPress={() =>
+                      setForm((current) => ({ ...current, rating: star }))
+                    }
+                  >
+                    <Ionicons
+                      name={star <= form.rating ? 'star' : 'star-outline'}
+                      size={34}
+                      color="#F4B740"
+                    />
+                  </Pressable>
+                ))}
+              </View>
+
+              <Text style={styles.inputLabel}>Food photo *</Text>
+              <Pressable
+                style={styles.photoPicker}
+                onPress={() => void choosePhoto()}
+              >
+                {photo?.uri || existingPhotoUrl ? (
+                  <Image
+                    source={{ uri: photo?.uri || existingPhotoUrl }}
+                    style={styles.previewImage}
+                  />
+                ) : (
+                  <>
+                    <Ionicons
+                      name="camera-outline"
+                      size={30}
+                      color="#1765CC"
+                    />
+                    <Text style={styles.photoText}>Choose food photo</Text>
+                    <Text style={styles.helperText}>
+                      JPG, PNG or WebP {'\u00B7'} Max 5 MB
+                    </Text>
+                  </>
+                )}
+              </Pressable>
+
+              <Text style={styles.inputLabel}>Your review *</Text>
+              <TextInput
+                value={form.reviewText}
+                onChangeText={(value) => {
+                  setForm((current) => ({ ...current, reviewText: value }));
+                  if (formError) setFormError(null);
+                }}
+                placeholder="Describe the taste, quality and quantity..."
+                placeholderTextColor="#9AA5B4"
+                multiline
+                textAlignVertical="top"
+                style={[styles.input, styles.reviewInput]}
+              />
+
+              {formError ? (
+                <Text style={styles.formError}>{formError}</Text>
+              ) : null}
+
+              <Pressable
+                style={[styles.submitButton, saving && styles.disabledButton]}
+                onPress={() => void submitReview()}
+                disabled={saving}
+              >
+                {saving ? (
+                  <ActivityIndicator color="#FFFFFF" />
+                ) : (
+                  <Text style={styles.submitText}>
+                    {editingReview ? 'Save changes' : 'Publish review'}
+                  </Text>
+                )}
+              </Pressable>
+            </ScrollView>
           </FadeIn>
-        </View>
+        </KeyboardAvoidingView>
       </Modal>
     </View>
   );
@@ -614,11 +742,14 @@ const styles = StyleSheet.create({
   },
   header: {
     paddingHorizontal: 20,
-    paddingTop: 18,
-    paddingBottom: 16,
+    paddingBottom: 14,
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
+    gap: 12,
+  },
+  headerTextCol: {
+    flex: 1,
   },
   heading: {
     fontSize: 25,
@@ -634,9 +765,10 @@ const styles = StyleSheet.create({
     backgroundColor: '#1765CC',
     borderRadius: 12,
     paddingHorizontal: 14,
-    paddingVertical: 11,
+    minHeight: 44,
     flexDirection: 'row',
     alignItems: 'center',
+    justifyContent: 'center',
     gap: 5,
     ...primaryGradient,
   },
@@ -647,10 +779,14 @@ const styles = StyleSheet.create({
   filters: {
     paddingBottom: 10,
   },
+  filterContent: {
+    paddingHorizontal: 20,
+    gap: 10,
+  },
   filterChip: {
-    marginLeft: 12,
     paddingHorizontal: 17,
-    paddingVertical: 9,
+    minHeight: 40,
+    justifyContent: 'center',
     backgroundColor: '#FFFFFF',
     borderRadius: 20,
     borderWidth: 1,
@@ -670,7 +806,6 @@ const styles = StyleSheet.create({
   },
   feed: {
     padding: 14,
-    paddingBottom: 30,
     flexGrow: 1,
   },
   reviewCard: {
@@ -698,6 +833,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'flex-start',
+    gap: 10,
   },
   flex: {
     flex: 1,
@@ -734,6 +870,7 @@ const styles = StyleSheet.create({
     fontWeight: '800',
   },
   reviewer: {
+    flex: 1,
     color: '#758297',
     fontSize: 12,
   },
@@ -760,6 +897,7 @@ const styles = StyleSheet.create({
   actionButton: {
     flexDirection: 'row',
     alignItems: 'center',
+    minHeight: 36,
     gap: 4,
   },
   editText: {
@@ -802,8 +940,9 @@ const styles = StyleSheet.create({
   },
   emptyButton: {
     backgroundColor: '#1765CC',
-    paddingHorizontal: 18,
-    paddingVertical: 12,
+    paddingHorizontal: 20,
+    minHeight: 46,
+    justifyContent: 'center',
     borderRadius: 10,
     marginTop: 18,
     ...primaryGradient,
@@ -818,21 +957,30 @@ const styles = StyleSheet.create({
   },
   modalHeader: {
     paddingHorizontal: 20,
-    paddingVertical: 17,
+    paddingBottom: 14,
     borderBottomWidth: 1,
     borderBottomColor: '#EDF0F5',
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
+    gap: 12,
   },
   modalTitle: {
+    flex: 1,
     color: '#17253C',
     fontSize: 20,
     fontWeight: '800',
   },
+  modalCloseBtn: {
+    width: 44,
+    height: 44,
+    borderRadius: 12,
+    backgroundColor: '#F2F5F9',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   form: {
     padding: 20,
-    paddingBottom: 40,
   },
   inputLabel: {
     color: '#34445C',
@@ -842,6 +990,7 @@ const styles = StyleSheet.create({
     marginTop: 17,
   },
   input: {
+    minHeight: 48,
     borderWidth: 1,
     borderColor: '#DFE5ED',
     backgroundColor: '#FAFBFD',
@@ -862,12 +1011,13 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   option: {
+    minHeight: 40,
+    justifyContent: 'center',
     borderWidth: 1,
     borderColor: '#DFE5ED',
     backgroundColor: '#FFFFFF',
     borderRadius: 9,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
+    paddingHorizontal: 13,
   },
   selectedOption: {
     backgroundColor: '#EAF2FF',
@@ -912,12 +1062,19 @@ const styles = StyleSheet.create({
     minHeight: 110,
     paddingTop: 12,
   },
+  formError: {
+    color: '#D83B45',
+    fontSize: 12,
+    fontWeight: '700',
+    marginTop: 14,
+  },
   submitButton: {
     backgroundColor: '#1765CC',
     borderRadius: 12,
-    paddingVertical: 15,
+    minHeight: 50,
+    justifyContent: 'center',
     alignItems: 'center',
-    marginTop: 25,
+    marginTop: 20,
     ...primaryGradient,
   },
   disabledButton: {

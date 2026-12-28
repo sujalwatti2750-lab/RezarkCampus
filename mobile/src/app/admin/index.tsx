@@ -57,6 +57,12 @@ const quickActions = [
     icon: 'bed-outline' as const,
     route: '/admin/hostel-operations',
   },
+  {
+    title: 'Continuity & Audits',
+    subtitle: 'Welfare, shifts & NAAC VII',
+    icon: 'leaf-outline' as const,
+    route: '/admin/campus-ops-hub',
+  },
 ];
 
 export default function AdminDashboard() {
