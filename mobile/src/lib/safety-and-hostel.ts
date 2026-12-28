@@ -183,3 +183,253 @@ export async function createRoomChangeRequest(input: {
 
   return data.id;
 }
+export type ComplianceFramework =
+  | 'AICTE_EOA'
+  | 'EVC_INSPECTION'
+  | 'FIRE_SAFETY_NOC'
+  | 'UGC_SAFETY'
+  | 'ELECTRICAL_AUDIT';
+
+export type ComplianceVaultItem = {
+  id: string;
+  framework: ComplianceFramework;
+  doc_type: string;
+  title: string;
+  reference_number: string | null;
+  issued_on: string | null;
+  expires_on: string | null;
+  status: string;
+};
+
+export type ComplianceDrillLog = {
+  id: string;
+  drill_type: string;
+  building: string;
+  conducted_at: string;
+  participants_count: number | null;
+  notes: string | null;
+};
+
+export type HostelOutpassRecord = {
+  id: string;
+  student_id: string;
+  hostel_block: string;
+  room: string;
+  pass_type: OutpassType;
+  reason: string;
+  depart_at: string;
+  expected_return_at: string;
+  actual_return_at: string | null;
+  requires_academic_hod_approval: boolean;
+  status: string;
+  created_at: string;
+};
+
+export type NightRollExceptionRecord = {
+  id: string;
+  student_id: string;
+  hostel_block: string;
+  room: string;
+  roll_date: string;
+  reason: string;
+  escalated_to_warden: boolean;
+  resolved_at: string | null;
+  notes: string | null;
+  created_at: string;
+};
+
+export async function createComplianceVaultItem(input: {
+  framework: ComplianceFramework;
+  docType: string;
+  title: string;
+  referenceNumber?: string;
+  issuedOn?: string;
+  expiresOn?: string;
+}): Promise<void> {
+  const context = await getOperatorContext();
+  const title = input.title.trim();
+  const docType = input.docType.trim();
+
+  if (title.length < 3 || docType.length < 2) {
+    throw new Error('Provide both a document type and title.');
+  }
+
+  const { error } = await supabase.from('compliance_vault_items').insert({
+    university_id: context.universityId,
+    campus_id: context.campusId,
+    framework: input.framework,
+    doc_type: docType,
+    title,
+    reference_number: input.referenceNumber?.trim() || null,
+    issued_on: input.issuedOn?.trim() || null,
+    expires_on: input.expiresOn?.trim() || null,
+    status: 'active',
+    created_by: context.userId,
+  });
+
+  if (error) {
+    throw new Error(`Could not add compliance record: ${error.message}`);
+  }
+}
+
+export async function getComplianceDrillLogs(): Promise<ComplianceDrillLog[]> {
+  const context = await getOperatorContext();
+  const { data, error } = await supabase
+    .from('compliance_drill_logs')
+    .select('id, drill_type, building, conducted_at, participants_count, notes')
+    .eq('university_id', context.universityId)
+    .order('conducted_at', { ascending: false })
+    .limit(25);
+
+  if (error) {
+    throw new Error(`Unable to load drill logs: ${error.message}`);
+  }
+
+  return (data ?? []) as ComplianceDrillLog[];
+}
+
+export async function createComplianceDrillLog(input: {
+  drillType: string;
+  building: string;
+  participantsCount?: number | null;
+  notes?: string;
+}): Promise<void> {
+  const context = await getOperatorContext();
+  const building = input.building.trim();
+
+  if (building.length < 2) {
+    throw new Error('Building / block is required for drill logs.');
+  }
+
+  const { error } = await supabase.from('compliance_drill_logs').insert({
+    university_id: context.universityId,
+    campus_id: context.campusId,
+    drill_type: input.drillType.trim() || 'fire_evacuation',
+    building,
+    participants_count:
+      typeof input.participantsCount === 'number' && input.participantsCount >= 0
+        ? input.participantsCount
+        : null,
+    notes: input.notes?.trim() || null,
+    recorded_by: context.userId,
+  });
+
+  if (error) {
+    throw new Error(`Could not save drill log: ${error.message}`);
+  }
+}
+
+export async function getHostelOutpassesForReview(): Promise<
+  HostelOutpassRecord[]
+> {
+  const context = await getOperatorContext();
+  const { data, error } = await supabase
+    .from('hostel_outpasses')
+    .select(
+      'id, student_id, hostel_block, room, pass_type, reason, depart_at, expected_return_at, actual_return_at, requires_academic_hod_approval, status, created_at'
+    )
+    .eq('university_id', context.universityId)
+    .order('created_at', { ascending: false })
+    .limit(60);
+
+  if (error) {
+    throw new Error(`Unable to load hostel outpasses: ${error.message}`);
+  }
+
+  return (data ?? []) as HostelOutpassRecord[];
+}
+
+export async function transitionHostelOutpass(
+  outpassId: string,
+  newStatus: 'approved' | 'rejected' | 'checked_out' | 'returned'
+): Promise<void> {
+  const context = await getOperatorContext();
+  const nowIso = new Date().toISOString();
+
+  const patch: Record<string, unknown> = {
+    status: newStatus,
+    reviewed_by: context.userId,
+    reviewed_at: nowIso,
+  };
+
+  if (newStatus === 'returned') {
+    patch.actual_return_at = nowIso;
+  }
+
+  const { error } = await supabase
+    .from('hostel_outpasses')
+    .update(patch)
+    .eq('id', outpassId)
+    .eq('university_id', context.universityId);
+
+  if (error) {
+    throw new Error(`Could not update outpass: ${error.message}`);
+  }
+}
+
+export async function getNightRollExceptions(): Promise<
+  NightRollExceptionRecord[]
+> {
+  const context = await getOperatorContext();
+  const { data, error } = await supabase
+    .from('night_roll_exceptions')
+    .select(
+      'id, student_id, hostel_block, room, roll_date, reason, escalated_to_warden, resolved_at, notes, created_at'
+    )
+    .eq('university_id', context.universityId)
+    .order('created_at', { ascending: false })
+    .limit(60);
+
+  if (error) {
+    throw new Error(`Unable to load night-roll exceptions: ${error.message}`);
+  }
+
+  return (data ?? []) as NightRollExceptionRecord[];
+}
+
+export async function logNightRollException(input: {
+  studentId: string;
+  hostelBlock: string;
+  room: string;
+  reason: 'missing_return' | 'unlogged_absence' | 'late_check_in';
+  escalateToWarden: boolean;
+  notes?: string;
+}): Promise<void> {
+  const context = await getOperatorContext();
+  const studentId = input.studentId.trim();
+
+  if (!studentId) {
+    throw new Error('Student user ID is required.');
+  }
+
+  const { error } = await supabase.from('night_roll_exceptions').insert({
+    university_id: context.universityId,
+    campus_id: context.campusId,
+    student_id: studentId,
+    hostel_block: input.hostelBlock.trim(),
+    room: input.room.trim(),
+    reason: input.reason,
+    escalated_to_warden: input.escalateToWarden,
+    notes: input.notes?.trim() || null,
+    logged_by: context.userId,
+  });
+
+  if (error) {
+    throw new Error(`Could not log night-roll exception: ${error.message}`);
+  }
+}
+
+export async function resolveNightRollException(
+  exceptionId: string
+): Promise<void> {
+  const context = await getOperatorContext();
+  const { error } = await supabase
+    .from('night_roll_exceptions')
+    .update({ resolved_at: new Date().toISOString() })
+    .eq('id', exceptionId)
+    .eq('university_id', context.universityId);
+
+  if (error) {
+    throw new Error(`Could not resolve exception: ${error.message}`);
+  }
+}

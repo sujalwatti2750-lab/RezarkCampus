@@ -44,6 +44,18 @@ const quickActions = [
     icon: 'megaphone-outline' as const,
     route: '/admin/announcements',
   },
+  {
+    title: 'Compliance Vault',
+    subtitle: 'AICTE EoA, Fire NOC & drills',
+    icon: 'shield-checkmark-outline' as const,
+    route: '/admin/compliance-vault',
+  },
+  {
+    title: 'Hostel Roll',
+    subtitle: 'Outpasses & night-roll alerts',
+    icon: 'bed-outline' as const,
+    route: '/admin/hostel-operations',
+  },
 ];
 
 export default function AdminDashboard() {
