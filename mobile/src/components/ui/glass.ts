@@ -1,6 +1,5 @@
 import { Platform, type ViewStyle } from 'react-native';
 
-// Gradient with a solid fallback colour, so a screen never renders blank.
 export const gradient = (css: string, fallback: string): ViewStyle => ({
   backgroundColor: fallback,
   ...(Platform.OS === 'web'
@@ -9,24 +8,23 @@ export const gradient = (css: string, fallback: string): ViewStyle => ({
 });
 
 export const screenBackground = gradient(
-  'linear-gradient(160deg, #E4ECFF 0%, #F3ECFF 38%, #E6F8F6 72%, #F6F8FF 100%)',
-  '#EEF2FF'
+  'linear-gradient(180deg, #F8F7FC 0%, #F6F6F9 48%, #F4F5F8 100%)',
+  '#F6F6F9'
 );
 
 export const heroGradient = gradient(
-  'linear-gradient(135deg, #2B2F77 0%, #3451C6 55%, #0E8FA8 100%)',
-  '#2B3F8F'
+  'linear-gradient(135deg, #111216 0%, #1F222B 100%)',
+  '#111216'
 );
 
 export const primaryGradient = gradient(
-  'linear-gradient(120deg, #2F6BFF 0%, #7A4DFF 100%)',
-  '#4A5CFF'
+  'linear-gradient(120deg, #111216 0%, #262933 100%)',
+  '#111216'
 );
 
-// Translucent surface with a light rim: a glass look without a native blur module.
 export const glassSurface: ViewStyle = {
-  backgroundColor: 'rgba(255,255,255,0.68)',
+  backgroundColor: '#FFFFFF',
   borderWidth: 1,
-  borderColor: 'rgba(255,255,255,0.95)',
-  boxShadow: '0px 8px 24px rgba(58, 72, 140, 0.10)',
+  borderColor: '#EBECEF',
+  boxShadow: '0px 6px 20px rgba(17, 18, 22, 0.04)',
 };
