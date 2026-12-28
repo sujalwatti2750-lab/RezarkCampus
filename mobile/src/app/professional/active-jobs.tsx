@@ -1,297 +1,507 @@
-
-import { Ionicons } from '@expo/vector-icons';
-import { useMemo, useState } from 'react';
 import {
-    ScrollView,
-    StatusBar,
-    StyleSheet,
-    Text,
-    TouchableOpacity,
-    View,
+  formatLocation,
+  formatShortId,
+  formatTimestamp,
+  getProfessionalAssignedRequests,
+  transitionRequestStatus,
+  type OperationalRequest,
+  type RawRequestStatus,
+} from '@/lib/operations';
+import { Ionicons } from '@expo/vector-icons';
+import { useEffect, useMemo, useState } from 'react';
+import {
+  ActivityIndicator,
+  Alert,
+  Modal,
+  RefreshControl,
+  ScrollView,
+  StatusBar,
+  StyleSheet,
+  Text,
+  TextInput,
+  TouchableOpacity,
+  View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-type JobStatus = 'Assigned' | 'In Progress' | 'Completed';
+const FILTERS = [
+  'All',
+  'Assigned',
+  'In Progress',
+  'Awaiting Confirmation',
+  'Completed',
+] as const;
 
-type ActiveJob = {
-  id: string;
-  title: string;
-  location: string;
-  description: string;
-  student: string;
-  status: JobStatus;
-};
+type StatusFilter = (typeof FILTERS)[number];
 
-const demoJobs: ActiveJob[] = [
-  {
-    id: 'RZK-2026-103',
-    title: 'Plumbing service',
-    location: 'Block C · Room 112',
-    description: 'Water leakage near the bathroom washbasin.',
-    student: 'Student #STU204',
-    status: 'In Progress',
-  },
-  {
-    id: 'RZK-2026-101',
-    title: 'Electrical repair',
-    location: 'Block A · Room 204',
-    description: 'Ceiling fan inspection and repair.',
-    student: 'Student #STU187',
-    status: 'Assigned',
-  },
-  {
-    id: 'RZK-2026-099',
-    title: 'Room cleaning',
-    location: 'Block B · Room 305',
-    description: 'Basic room cleaning and dust removal.',
-    student: 'Student #STU156',
-    status: 'Completed',
-  },
-];
-
-const filters = ['All', 'Assigned', 'In Progress', 'Completed'] as const;
+function getStatusStyle(status: RawRequestStatus) {
+  switch (status) {
+    case 'assigned':
+      return {
+        backgroundColor: '#EAF2FF',
+        color: '#2878E5',
+        icon: 'clipboard-outline' as const,
+        helper: 'Tap Start Work when you begin on site.',
+      };
+    case 'in_progress':
+      return {
+        backgroundColor: '#FFF3E5',
+        color: '#C47C16',
+        icon: 'time-outline' as const,
+        helper: 'Work in progress. Submit for student confirmation when fixed.',
+      };
+    case 'awaiting_confirmation':
+      return {
+        backgroundColor: '#F0EAFC',
+        color: '#7754B8',
+        icon: 'hourglass-outline' as const,
+        helper: 'Waiting for student or operator confirmation.',
+      };
+    case 'disputed':
+      return {
+        backgroundColor: '#FCEAEA',
+        color: '#D34E4E',
+        icon: 'alert-circle-outline' as const,
+        helper: 'Disputed - awaiting operator review.',
+      };
+    default:
+      return {
+        backgroundColor: '#E8F7ED',
+        color: '#32945B',
+        icon: 'checkmark-circle-outline' as const,
+        helper: 'Service request resolved.',
+      };
+  }
+}
 
 export default function ActiveJobsScreen() {
-  const [filter, setFilter] = useState<(typeof filters)[number]>('All');
+  const [jobs, setJobs] = useState<OperationalRequest[]>([]);
+  const [filter, setFilter] = useState<StatusFilter>('All');
+  const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
-  const filteredJobs = useMemo(
-    () =>
-      demoJobs.filter(
-        (job) => filter === 'All' || job.status === filter
-      ),
-    [filter]
-  );
+  const [pendingAction, setPendingAction] = useState<{
+    job: OperationalRequest;
+    targetStatus: 'in_progress' | 'awaiting_confirmation';
+  } | null>(null);
+  const [progressNote, setProgressNote] = useState('');
+  const [submitting, setSubmitting] = useState(false);
 
-  const counts = {
-    all: demoJobs.length,
-    assigned: demoJobs.filter((job) => job.status === 'Assigned').length,
-    progress: demoJobs.filter((job) => job.status === 'In Progress').length,
-    completed: demoJobs.filter((job) => job.status === 'Completed').length,
+  useEffect(() => {
+    let cancelled = false;
+
+    const loadInitial = async () => {
+      try {
+        const result = await getProfessionalAssignedRequests();
+        if (!cancelled) {
+          setJobs(result.requests);
+          setError(null);
+        }
+      } catch (err) {
+        if (!cancelled) {
+          setError(
+            err instanceof Error
+              ? err.message
+              : 'Unable to load assigned jobs.'
+          );
+        }
+      } finally {
+        if (!cancelled) {
+          setLoading(false);
+        }
+      }
+    };
+
+    void loadInitial();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const reloadJobs = async (isRefresh = false) => {
+    if (isRefresh) {
+      setRefreshing(true);
+    } else {
+      setLoading(true);
+    }
+
+    try {
+      const result = await getProfessionalAssignedRequests();
+      setJobs(result.requests);
+      setError(null);
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : 'Unable to load assigned jobs.'
+      );
+    } finally {
+      setRefreshing(false);
+      setLoading(false);
+    }
   };
 
-  const getStatusStyle = (status: JobStatus) => {
-    switch (status) {
+  const filteredJobs = useMemo(() => {
+    switch (filter) {
       case 'Assigned':
-        return {
-          backgroundColor: '#EAF2FF',
-          color: '#2878E5',
-          icon: 'clipboard-outline' as const,
-        };
+        return jobs.filter((job) => job.rawStatus === 'assigned');
       case 'In Progress':
-        return {
-          backgroundColor: '#FFF3E5',
-          color: '#C47C16',
-          icon: 'time-outline' as const,
-        };
+        return jobs.filter((job) => job.rawStatus === 'in_progress');
+      case 'Awaiting Confirmation':
+        return jobs.filter((job) => job.rawStatus === 'awaiting_confirmation');
+      case 'Completed':
+        return jobs.filter((job) => job.rawStatus === 'completed');
+      case 'All':
       default:
-        return {
-          backgroundColor: '#E8F7ED',
-          color: '#32945B',
-          icon: 'checkmark-circle-outline' as const,
-        };
+        return jobs;
+    }
+  }, [filter, jobs]);
+
+  const counts = useMemo(
+    () => ({
+      all: jobs.length,
+      assigned: jobs.filter((job) => job.rawStatus === 'assigned').length,
+      progress: jobs.filter((job) => job.rawStatus === 'in_progress').length,
+      completed: jobs.filter((job) => job.rawStatus === 'completed').length,
+    }),
+    [jobs]
+  );
+
+  const openActionModal = (
+    job: OperationalRequest,
+    targetStatus: 'in_progress' | 'awaiting_confirmation'
+  ) => {
+    setPendingAction({ job, targetStatus });
+    setProgressNote('');
+  };
+
+  const closeActionModal = () => {
+    if (submitting) return;
+    setPendingAction(null);
+    setProgressNote('');
+  };
+
+  const confirmTransition = async () => {
+    if (!pendingAction) return;
+
+    setSubmitting(true);
+    try {
+      await transitionRequestStatus(
+        pendingAction.job.id,
+        pendingAction.targetStatus,
+        progressNote
+      );
+      setPendingAction(null);
+      setProgressNote('');
+      await reloadJobs(true);
+    } catch (err) {
+      Alert.alert(
+        'Update failed',
+        err instanceof Error ? err.message : 'Could not update job status.'
+      );
+    } finally {
+      setSubmitting(false);
     }
   };
 
   return (
-    <SafeAreaView style={styles.safeArea} edges={['top']}>
-      <StatusBar barStyle="dark-content" />
-
-      <ScrollView
-        showsVerticalScrollIndicator={false}
-        contentContainerStyle={styles.container}
-      >
-        <View style={styles.header}>
-          <View style={styles.headerText}>
-            <Text style={styles.eyebrow}>REZARK CAMPUS</Text>
-            <Text style={styles.heading}>Active jobs</Text>
-            <Text style={styles.subtitle}>
-              Your assigned campus service work
-            </Text>
-          </View>
-
-          <View style={styles.headerIcon}>
-            <Ionicons name="briefcase-outline" size={23} color="#216BD0" />
-          </View>
-        </View>
-
-        <View style={styles.summaryCard}>
-          <View style={styles.summaryTop}>
-            <View>
-              <Text style={styles.summaryLabel}>TOTAL SERVICE JOBS</Text>
-              <Text style={styles.summaryNumber}>{counts.all}</Text>
-              <Text style={styles.summaryCaption}>
-                Overview of your demo assignments
-              </Text>
-            </View>
-
-            <View style={styles.summaryIcon}>
-              <Ionicons name="clipboard-outline" size={27} color="#FFFFFF" />
-            </View>
-          </View>
-
-          <View style={styles.summaryDivider} />
-
-          <View style={styles.summaryStats}>
-            <View>
-              <Text style={styles.statNumber}>{counts.assigned}</Text>
-              <Text style={styles.statLabel}>Assigned</Text>
-            </View>
-            <View>
-              <Text style={styles.statNumber}>{counts.progress}</Text>
-              <Text style={styles.statLabel}>In progress</Text>
-            </View>
-            <View>
-              <Text style={styles.statNumber}>{counts.completed}</Text>
-              <Text style={styles.statLabel}>Completed</Text>
-            </View>
-          </View>
-        </View>
-
-        <View style={styles.sectionHeader}>
-          <Text style={styles.sectionTitle}>Job overview</Text>
-          <Text style={styles.sectionCaption}>FILTER BY STATUS</Text>
-        </View>
+    <>
+      <SafeAreaView style={styles.safeArea} edges={['top']}>
+        <StatusBar barStyle="dark-content" />
 
         <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          contentContainerStyle={styles.filterList}
+          showsVerticalScrollIndicator={false}
+          contentContainerStyle={styles.container}
+          refreshControl={
+            <RefreshControl
+              refreshing={refreshing}
+              onRefresh={() => void reloadJobs(true)}
+              tintColor="#216BD0"
+            />
+          }
         >
-          {filters.map((item) => (
-            <TouchableOpacity
-              key={item}
-              activeOpacity={0.8}
-              onPress={() => setFilter(item)}
-              style={[
-                styles.filterChip,
-                filter === item && styles.activeFilterChip,
-              ]}
-            >
-              <Text
+          <View style={styles.header}>
+            <View style={styles.headerText}>
+              <Text style={styles.eyebrow}>REZARK CAMPUS</Text>
+              <Text style={styles.heading}>Active jobs</Text>
+              <Text style={styles.subtitle}>
+                Your assigned campus service work
+              </Text>
+            </View>
+
+            <View style={styles.headerIcon}>
+              <Ionicons name="briefcase-outline" size={23} color="#216BD0" />
+            </View>
+          </View>
+
+          <View style={styles.summaryCard}>
+            <View style={styles.summaryTop}>
+              <View>
+                <Text style={styles.summaryLabel}>ASSIGNED SERVICE JOBS</Text>
+                <Text style={styles.summaryNumber}>{counts.all}</Text>
+                <Text style={styles.summaryCaption}>
+                  Live overview of your university assignments
+                </Text>
+              </View>
+
+              <View style={styles.summaryIcon}>
+                <Ionicons name="clipboard-outline" size={27} color="#FFFFFF" />
+              </View>
+            </View>
+
+            <View style={styles.summaryDivider} />
+
+            <View style={styles.summaryStats}>
+              <View>
+                <Text style={styles.statNumber}>{counts.assigned}</Text>
+                <Text style={styles.statLabel}>Assigned</Text>
+              </View>
+              <View>
+                <Text style={styles.statNumber}>{counts.progress}</Text>
+                <Text style={styles.statLabel}>In progress</Text>
+              </View>
+              <View>
+                <Text style={styles.statNumber}>{counts.completed}</Text>
+                <Text style={styles.statLabel}>Completed</Text>
+              </View>
+            </View>
+          </View>
+
+          <View style={styles.sectionHeader}>
+            <Text style={styles.sectionTitle}>Job overview</Text>
+            <Text style={styles.sectionCaption}>FILTER BY STATUS</Text>
+          </View>
+
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={styles.filterList}
+          >
+            {FILTERS.map((item) => (
+              <TouchableOpacity
+                key={item}
+                activeOpacity={0.8}
+                onPress={() => setFilter(item)}
                 style={[
-                  styles.filterText,
-                  filter === item && styles.activeFilterText,
+                  styles.filterChip,
+                  filter === item && styles.activeFilterChip,
                 ]}
               >
-                {item}
-              </Text>
-            </TouchableOpacity>
-          ))}
-        </ScrollView>
+                <Text
+                  style={[
+                    styles.filterText,
+                    filter === item && styles.activeFilterText,
+                  ]}
+                >
+                  {item}
+                </Text>
+              </TouchableOpacity>
+            ))}
+          </ScrollView>
 
-        <View style={styles.listHeader}>
-          <Text style={styles.sectionTitle}>Service assignments</Text>
-          <Text style={styles.countText}>
-            {filteredJobs.length} found
-          </Text>
-        </View>
+          <View style={styles.listHeader}>
+            <Text style={styles.sectionTitle}>Service assignments</Text>
+            <Text style={styles.countText}>{filteredJobs.length} found</Text>
+          </View>
 
-        {filteredJobs.length > 0 ? (
-          filteredJobs.map((job) => {
-            const status = getStatusStyle(job.status);
+          {loading ? (
+            <View style={styles.emptyState}>
+              <ActivityIndicator size="large" color="#216BD0" />
+              <Text style={styles.emptySubtitle}>Loading assignments...</Text>
+            </View>
+          ) : error ? (
+            <View style={styles.emptyState}>
+              <Ionicons
+                name="alert-circle-outline"
+                size={38}
+                color="#D34E4E"
+              />
+              <Text style={styles.emptyTitle}>Could not load jobs</Text>
+              <Text style={styles.emptySubtitle}>{error}</Text>
+              <TouchableOpacity
+                style={styles.retryButton}
+                onPress={() => void reloadJobs(false)}
+              >
+                <Text style={styles.retryText}>Retry</Text>
+              </TouchableOpacity>
+            </View>
+          ) : filteredJobs.length > 0 ? (
+            filteredJobs.map((job) => {
+              const status = getStatusStyle(job.rawStatus);
 
-            return (
-              <View key={job.id} style={styles.jobCard}>
-                <View style={styles.jobTop}>
-                  <View style={styles.jobIcon}>
+              return (
+                <View key={job.id} style={styles.jobCard}>
+                  <View style={styles.jobTop}>
+                    <View style={styles.jobIcon}>
+                      <Ionicons
+                        name="construct-outline"
+                        size={23}
+                        color="#216BD0"
+                      />
+                    </View>
+
+                    <View style={styles.jobInfo}>
+                      <Text style={styles.jobTitle}>{job.title}</Text>
+                      <Text style={styles.jobId}>
+                        {`${formatShortId(job.id)} \u00B7 ${job.serviceName}`}
+                      </Text>
+                    </View>
+
+                    <View
+                      style={[
+                        styles.statusBadge,
+                        { backgroundColor: status.backgroundColor },
+                      ]}
+                    >
+                      <Text style={[styles.statusText, { color: status.color }]}>
+                        {job.statusLabel}
+                      </Text>
+                    </View>
+                  </View>
+
+                  <Text style={styles.description}>{job.description}</Text>
+
+                  <View style={styles.detailRow}>
+                    <Ionicons name="person-outline" size={16} color="#8A97A8" />
+                    <Text style={styles.detailText}>{job.studentName}</Text>
+                  </View>
+
+                  <View style={styles.detailRow}>
                     <Ionicons
-                      name="construct-outline"
-                      size={23}
-                      color="#216BD0"
+                      name="location-outline"
+                      size={16}
+                      color="#8A97A8"
                     />
-                  </View>
-
-                  <View style={styles.jobInfo}>
-                    <Text style={styles.jobTitle}>{job.title}</Text>
-                    <Text style={styles.jobId}>{job.id}</Text>
-                  </View>
-
-                  <View
-                    style={[
-                      styles.statusBadge,
-                      { backgroundColor: status.backgroundColor },
-                    ]}
-                  >
-                    <Text style={[styles.statusText, { color: status.color }]}>
-                      {job.status}
+                    <Text style={styles.detailText}>
+                      {formatLocation(job.building, job.room)}
                     </Text>
                   </View>
-                </View>
 
-                <Text style={styles.description}>{job.description}</Text>
-
-                <View style={styles.detailRow}>
-                  <Ionicons
-                    name="person-outline"
-                    size={16}
-                    color="#8A97A8"
-                  />
-                  <Text style={styles.detailText}>{job.student}</Text>
-                </View>
-
-                <View style={styles.detailRow}>
-                  <Ionicons
-                    name="location-outline"
-                    size={16}
-                    color="#8A97A8"
-                  />
-                  <Text style={styles.detailText}>{job.location}</Text>
-                </View>
-
-                <View style={styles.jobFooter}>
-                  <View
-                    style={[
-                      styles.statusIcon,
-                      { backgroundColor: status.backgroundColor },
-                    ]}
-                  >
+                  <View style={styles.detailRow}>
                     <Ionicons
-                      name={status.icon}
+                      name="calendar-outline"
                       size={16}
-                      color={status.color}
+                      color="#8A97A8"
                     />
+                    <Text style={styles.detailText}>
+                      {formatTimestamp(job.createdAt)}
+                    </Text>
                   </View>
-                  <Text style={styles.footerStatus}>
-                    {job.status === 'Assigned'
-                      ? 'Awaiting work commencement'
-                      : job.status === 'In Progress'
-                        ? 'Service currently in progress'
-                        : 'Service marked as completed'}
-                  </Text>
+
+                  <View style={styles.jobFooter}>
+                    <View
+                      style={[
+                        styles.statusIcon,
+                        { backgroundColor: status.backgroundColor },
+                      ]}
+                    >
+                      <Ionicons
+                        name={status.icon}
+                        size={16}
+                        color={status.color}
+                      />
+                    </View>
+                    <Text style={styles.footerStatus}>{status.helper}</Text>
+                  </View>
+
+                  {job.rawStatus === 'assigned' ? (
+                    <TouchableOpacity
+                      style={styles.actionButton}
+                      onPress={() => openActionModal(job, 'in_progress')}
+                    >
+                      <Text style={styles.actionButtonText}>Start Work</Text>
+                    </TouchableOpacity>
+                  ) : null}
+
+                  {job.rawStatus === 'in_progress' ? (
+                    <TouchableOpacity
+                      style={styles.completeButton}
+                      onPress={() =>
+                        openActionModal(job, 'awaiting_confirmation')
+                      }
+                    >
+                      <Text style={styles.actionButtonText}>
+                        Mark Ready for Confirmation
+                      </Text>
+                    </TouchableOpacity>
+                  ) : null}
                 </View>
-              </View>
-            );
-          })
-        ) : (
-          <View style={styles.emptyState}>
-            <Ionicons
-              name="file-tray-outline"
-              size={38}
-              color="#9AA8BA"
-            />
-            <Text style={styles.emptyTitle}>No jobs found</Text>
-            <Text style={styles.emptySubtitle}>
-              There are no jobs under this status.
+              );
+            })
+          ) : (
+            <View style={styles.emptyState}>
+              <Ionicons name="file-tray-outline" size={38} color="#9AA8BA" />
+              <Text style={styles.emptyTitle}>No jobs found</Text>
+              <Text style={styles.emptySubtitle}>
+                There are no assigned jobs under this status.
+              </Text>
+            </View>
+          )}
+
+          <Text style={styles.footer}>POWERED BY REZARK CAMPUS</Text>
+        </ScrollView>
+      </SafeAreaView>
+
+      <Modal
+        visible={pendingAction !== null}
+        animationType="slide"
+        transparent
+        onRequestClose={closeActionModal}
+      >
+        <View style={styles.modalBackdrop}>
+          <View style={styles.modalCard}>
+            <Text style={styles.modalTitle}>
+              {pendingAction?.targetStatus === 'in_progress'
+                ? 'Start service work'
+                : 'Submit for student confirmation'}
             </Text>
+            <Text style={styles.modalSubtitle}>
+              {pendingAction
+                ? `${formatShortId(pendingAction.job.id)} \u00B7 ${pendingAction.job.title}`
+                : ''}
+            </Text>
+
+            <TextInput
+              style={styles.noteInput}
+              placeholder={
+                pendingAction?.targetStatus === 'in_progress'
+                  ? 'Optional note (e.g., arrived at block, inspecting fault)...'
+                  : 'Describe what was fixed for the student and operator...'
+              }
+              placeholderTextColor="#9AA5B4"
+              value={progressNote}
+              onChangeText={setProgressNote}
+              multiline
+              editable={!submitting}
+            />
+
+            <View style={styles.modalActions}>
+              <TouchableOpacity
+                style={styles.cancelModalButton}
+                onPress={closeActionModal}
+                disabled={submitting}
+              >
+                <Text style={styles.cancelModalText}>Cancel</Text>
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                style={[
+                  styles.confirmModalButton,
+                  submitting && styles.disabledButton,
+                ]}
+                onPress={() => void confirmTransition()}
+                disabled={submitting}
+              >
+                {submitting ? (
+                  <ActivityIndicator color="#FFFFFF" size="small" />
+                ) : (
+                  <Text style={styles.confirmModalText}>Confirm Update</Text>
+                )}
+              </TouchableOpacity>
+            </View>
           </View>
-        )}
-
-        <View style={styles.noticeCard}>
-          <Ionicons
-            name="information-circle-outline"
-            size={20}
-            color="#2878E5"
-          />
-          <Text style={styles.noticeText}>
-            These are sample assignments for demonstration. Actual job
-            assignments and status updates will be managed by the university
-            after backend integration.
-          </Text>
         </View>
-
-        <Text style={styles.footer}>POWERED BY REZARK CAMPUS</Text>
-      </ScrollView>
-    </SafeAreaView>
+      </Modal>
+    </>
   );
 }
 
@@ -528,6 +738,25 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     flex: 1,
   },
+  actionButton: {
+    marginTop: 14,
+    backgroundColor: '#216BD0',
+    borderRadius: 11,
+    paddingVertical: 12,
+    alignItems: 'center',
+  },
+  completeButton: {
+    marginTop: 14,
+    backgroundColor: '#159B68',
+    borderRadius: 11,
+    paddingVertical: 12,
+    alignItems: 'center',
+  },
+  actionButtonText: {
+    color: '#FFFFFF',
+    fontSize: 12,
+    fontWeight: '800',
+  },
   emptyState: {
     alignItems: 'center',
     padding: 30,
@@ -535,32 +764,30 @@ const styles = StyleSheet.create({
     borderRadius: 16,
     borderWidth: 1,
     borderColor: '#EDF0F5',
+    gap: 6,
   },
   emptyTitle: {
     color: '#26364F',
     fontSize: 15,
     fontWeight: '800',
-    marginTop: 12,
+    marginTop: 8,
   },
   emptySubtitle: {
     color: '#8995A6',
     fontSize: 11,
-    marginTop: 6,
+    textAlign: 'center',
   },
-  noticeCard: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: 10,
-    backgroundColor: '#EAF2FF',
-    padding: 14,
-    borderRadius: 13,
-    marginTop: 10,
+  retryButton: {
+    marginTop: 8,
+    backgroundColor: '#216BD0',
+    paddingHorizontal: 18,
+    paddingVertical: 10,
+    borderRadius: 10,
   },
-  noticeText: {
-    flex: 1,
-    color: '#536984',
-    fontSize: 10,
-    lineHeight: 17,
+  retryText: {
+    color: '#FFFFFF',
+    fontSize: 12,
+    fontWeight: '700',
   },
   footer: {
     color: '#A3ADBA',
@@ -568,5 +795,71 @@ const styles = StyleSheet.create({
     letterSpacing: 1.5,
     textAlign: 'center',
     marginTop: 27,
+  },
+  modalBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(15, 23, 42, 0.5)',
+    justifyContent: 'flex-end',
+  },
+  modalCard: {
+    backgroundColor: '#FFFFFF',
+    borderTopLeftRadius: 22,
+    borderTopRightRadius: 22,
+    padding: 20,
+  },
+  modalTitle: {
+    fontSize: 18,
+    fontWeight: '800',
+    color: '#17253C',
+  },
+  modalSubtitle: {
+    fontSize: 12,
+    color: '#64748B',
+    marginTop: 4,
+    marginBottom: 14,
+  },
+  noteInput: {
+    backgroundColor: '#F5F7FB',
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    borderRadius: 12,
+    padding: 12,
+    minHeight: 85,
+    textAlignVertical: 'top',
+    fontSize: 13,
+    color: '#17253C',
+  },
+  modalActions: {
+    flexDirection: 'row',
+    gap: 10,
+    marginTop: 16,
+    marginBottom: 8,
+  },
+  cancelModalButton: {
+    flex: 1,
+    backgroundColor: '#EEF2F7',
+    paddingVertical: 13,
+    borderRadius: 12,
+    alignItems: 'center',
+  },
+  cancelModalText: {
+    color: '#475569',
+    fontSize: 13,
+    fontWeight: '700',
+  },
+  confirmModalButton: {
+    flex: 1,
+    backgroundColor: '#216BD0',
+    paddingVertical: 13,
+    borderRadius: 12,
+    alignItems: 'center',
+  },
+  confirmModalText: {
+    color: '#FFFFFF',
+    fontSize: 13,
+    fontWeight: '800',
+  },
+  disabledButton: {
+    opacity: 0.6,
   },
 });

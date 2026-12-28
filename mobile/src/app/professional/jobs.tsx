@@ -1,70 +1,115 @@
-
-import { Ionicons } from '@expo/vector-icons';
-import { useMemo, useState } from 'react';
 import {
-    ScrollView,
-    StatusBar,
-    StyleSheet,
-    Text,
-    TouchableOpacity,
-    View,
+  formatLocation,
+  formatShortId,
+  formatTimestamp,
+  getProfessionalAssignedRequests,
+  transitionRequestStatus,
+  type OperationalRequest,
+  type PriorityLevel,
+} from '@/lib/operations';
+import { Ionicons } from '@expo/vector-icons';
+import { useEffect, useMemo, useState } from 'react';
+import {
+  ActivityIndicator,
+  Alert,
+  RefreshControl,
+  ScrollView,
+  StatusBar,
+  StyleSheet,
+  Text,
+  TouchableOpacity,
+  View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-const sampleJobs = [
-  {
-    id: 'JOB-101',
-    title: 'Electrical repair',
-    location: 'Block A · Room 204',
-    priority: 'Urgent',
-    description: 'Ceiling fan is not working.',
-    icon: 'flash-outline' as const,
-    color: '#C47C16',
-    background: '#FFF2DF',
-  },
-  {
-    id: 'JOB-102',
-    title: 'Plumbing service',
-    location: 'Block B · Room 105',
-    priority: 'Normal',
-    description: 'Water tap needs repair.',
-    icon: 'water-outline' as const,
-    color: '#2878C7',
-    background: '#E5F2FF',
-  },
-  {
-    id: 'JOB-103',
-    title: 'Room cleaning',
-    location: 'Block C · Room 302',
-    priority: 'Low',
-    description: 'Regular room cleaning required.',
-    icon: 'sparkles-outline' as const,
-    color: '#32945B',
-    background: '#E8F7ED',
-  },
-  {
-    id: 'JOB-104',
-    title: 'Appliance repair',
-    location: 'Block A · Room 110',
-    priority: 'Urgent',
-    description: 'Washing machine is not starting.',
-    icon: 'desktop-outline' as const,
-    color: '#8056C9',
-    background: '#F0EAFF',
-  },
-];
-
-const filters = ['All', 'Urgent', 'Normal', 'Low'];
+const FILTERS = ['All', 'Urgent', 'Normal', 'Low'] as const;
+type PriorityFilter = (typeof FILTERS)[number];
 
 export default function ProfessionalJobsScreen() {
-  const [filter, setFilter] = useState('All');
+  const [jobs, setJobs] = useState<OperationalRequest[]>([]);
+  const [filter, setFilter] = useState<PriorityFilter>('All');
+  const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [busyJobId, setBusyJobId] = useState<string | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+
+    const loadInitial = async () => {
+      try {
+        const result = await getProfessionalAssignedRequests();
+        if (!cancelled) {
+          setJobs(result.requests.filter((item) => item.rawStatus === 'assigned'));
+          setError(null);
+        }
+      } catch (err) {
+        if (!cancelled) {
+          setError(
+            err instanceof Error
+              ? err.message
+              : 'Unable to load assigned jobs.'
+          );
+        }
+      } finally {
+        if (!cancelled) {
+          setLoading(false);
+        }
+      }
+    };
+
+    void loadInitial();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const reloadJobs = async (isRefresh = false) => {
+    if (isRefresh) {
+      setRefreshing(true);
+    } else {
+      setLoading(true);
+    }
+
+    try {
+      const result = await getProfessionalAssignedRequests();
+      setJobs(result.requests.filter((item) => item.rawStatus === 'assigned'));
+      setError(null);
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : 'Unable to load assigned jobs.'
+      );
+    } finally {
+      setRefreshing(false);
+      setLoading(false);
+    }
+  };
+
+  const handleStartJob = async (job: OperationalRequest) => {
+    setBusyJobId(job.id);
+    try {
+      await transitionRequestStatus(
+        job.id,
+        'in_progress',
+        'Professional started work'
+      );
+      await reloadJobs(true);
+    } catch (err) {
+      Alert.alert(
+        'Could not start job',
+        err instanceof Error ? err.message : 'Please try again.'
+      );
+    } finally {
+      setBusyJobId(null);
+    }
+  };
 
   const filteredJobs = useMemo(
     () =>
       filter === 'All'
-        ? sampleJobs
-        : sampleJobs.filter((job) => job.priority === filter),
-    [filter]
+        ? jobs
+        : jobs.filter((job) => job.priority === (filter as PriorityLevel)),
+    [filter, jobs]
   );
 
   return (
@@ -74,13 +119,20 @@ export default function ProfessionalJobsScreen() {
       <ScrollView
         showsVerticalScrollIndicator={false}
         contentContainerStyle={styles.container}
+        refreshControl={
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={() => void reloadJobs(true)}
+            tintColor="#2878E5"
+          />
+        }
       >
         <View style={styles.header}>
           <View>
             <Text style={styles.eyebrow}>PROFESSIONAL WORKSPACE</Text>
-            <Text style={styles.heading}>Available jobs</Text>
+            <Text style={styles.heading}>Assigned queue</Text>
             <Text style={styles.subtitle}>
-              Explore campus service requests.
+              New university-assigned requests awaiting commencement.
             </Text>
           </View>
 
@@ -92,10 +144,10 @@ export default function ProfessionalJobsScreen() {
         <View style={styles.overviewCard}>
           <View style={styles.overviewTop}>
             <View>
-              <Text style={styles.overviewLabel}>REQUEST QUEUE</Text>
-              <Text style={styles.overviewNumber}>{sampleJobs.length}</Text>
+              <Text style={styles.overviewLabel}>READY TO START</Text>
+              <Text style={styles.overviewNumber}>{jobs.length}</Text>
               <Text style={styles.overviewCaption}>
-                Sample requests in this demonstration
+                University-assigned requests in your queue
               </Text>
             </View>
             <View style={styles.overviewIcon}>
@@ -106,18 +158,20 @@ export default function ProfessionalJobsScreen() {
           <View style={styles.overviewDivider} />
 
           <View style={styles.overviewBottom}>
-            <Ionicons name="information-circle-outline" size={15} color="#C5D6EA" />
+            <Ionicons
+              name="shield-checkmark-outline"
+              size={15}
+              color="#C5D6EA"
+            />
             <Text style={styles.overviewNote}>
-              These listings are demonstration data.
+              Only work assigned by university operators appears here.
             </Text>
           </View>
         </View>
 
         <View style={styles.sectionHeader}>
           <Text style={styles.sectionTitle}>Filter by priority</Text>
-          <Text style={styles.resultCount}>
-            {filteredJobs.length} shown
-          </Text>
+          <Text style={styles.resultCount}>{filteredJobs.length} shown</Text>
         </View>
 
         <ScrollView
@@ -125,7 +179,7 @@ export default function ProfessionalJobsScreen() {
           showsHorizontalScrollIndicator={false}
           contentContainerStyle={styles.filterRow}
         >
-          {filters.map((item) => {
+          {FILTERS.map((item) => {
             const active = filter === item;
 
             return (
@@ -133,10 +187,7 @@ export default function ProfessionalJobsScreen() {
                 key={item}
                 onPress={() => setFilter(item)}
                 activeOpacity={0.8}
-                style={[
-                  styles.filterButton,
-                  active && styles.activeFilter,
-                ]}
+                style={[styles.filterButton, active && styles.activeFilter]}
               >
                 <Text
                   style={[
@@ -152,111 +203,129 @@ export default function ProfessionalJobsScreen() {
         </ScrollView>
 
         <View style={styles.listHeader}>
-          <Text style={styles.sectionTitle}>Service requests</Text>
+          <Text style={styles.sectionTitle}>Assigned requests</Text>
           <Text style={styles.listCaption}>Newest first</Text>
         </View>
 
-        {filteredJobs.length > 0 ? (
+        {loading ? (
+          <View style={styles.emptyCard}>
+            <ActivityIndicator size="large" color="#2878E5" />
+            <Text style={styles.emptySubtitle}>Loading your assignments...</Text>
+          </View>
+        ) : error ? (
+          <View style={styles.emptyCard}>
+            <Ionicons name="alert-circle-outline" size={35} color="#D34E4E" />
+            <Text style={styles.emptyTitle}>Could not load queue</Text>
+            <Text style={styles.emptySubtitle}>{error}</Text>
+            <TouchableOpacity
+              style={styles.retryButton}
+              onPress={() => void reloadJobs(false)}
+            >
+              <Text style={styles.retryText}>Retry</Text>
+            </TouchableOpacity>
+          </View>
+        ) : filteredJobs.length > 0 ? (
           <View style={styles.jobList}>
-            {filteredJobs.map((job) => (
-              <View style={styles.jobCard} key={job.id}>
-                <View style={styles.jobTop}>
-                  <View
-                    style={[
-                      styles.jobIcon,
-                      { backgroundColor: job.background },
-                    ]}
-                  >
-                    <Ionicons
-                      name={job.icon}
-                      size={24}
-                      color={job.color}
-                    />
-                  </View>
+            {filteredJobs.map((job) => {
+              const isBusy = busyJobId === job.id;
 
-                  <View style={styles.jobInfo}>
-                    <Text style={styles.jobTitle}>{job.title}</Text>
-                    <Text style={styles.jobId}>{job.id}</Text>
-                  </View>
+              return (
+                <View style={styles.jobCard} key={job.id}>
+                  <View style={styles.jobTop}>
+                    <View style={styles.jobIcon}>
+                      <Ionicons
+                        name="construct-outline"
+                        size={23}
+                        color="#2878E5"
+                      />
+                    </View>
 
-                  <View
-                    style={[
-                      styles.priorityBadge,
-                      job.priority === 'Urgent'
-                        ? styles.urgentBadge
-                        : job.priority === 'Normal'
-                          ? styles.normalBadge
-                          : styles.lowBadge,
-                    ]}
-                  >
-                    <Text
+                    <View style={styles.jobInfo}>
+                      <Text style={styles.jobTitle}>{job.title}</Text>
+                      <Text style={styles.jobId}>
+                        {`${formatShortId(job.id)} \u00B7 ${job.serviceName}`}
+                      </Text>
+                    </View>
+
+                    <View
                       style={[
-                        styles.priorityText,
+                        styles.priorityBadge,
                         job.priority === 'Urgent'
-                          ? styles.urgentText
+                          ? styles.urgentBadge
                           : job.priority === 'Normal'
-                            ? styles.normalText
-                            : styles.lowText,
+                            ? styles.normalBadge
+                            : styles.lowBadge,
                       ]}
                     >
-                      {job.priority}
+                      <Text
+                        style={[
+                          styles.priorityText,
+                          job.priority === 'Urgent'
+                            ? styles.urgentText
+                            : job.priority === 'Normal'
+                              ? styles.normalText
+                              : styles.lowText,
+                        ]}
+                      >
+                        {job.priority}
+                      </Text>
+                    </View>
+                  </View>
+
+                  <View style={styles.locationRow}>
+                    <Ionicons
+                      name="location-outline"
+                      size={15}
+                      color="#8995A6"
+                    />
+                    <Text style={styles.location}>
+                      {formatLocation(job.building, job.room)}
                     </Text>
                   </View>
-                </View>
 
-                <View style={styles.locationRow}>
-                  <Ionicons
-                    name="location-outline"
-                    size={15}
-                    color="#8995A6"
-                  />
-                  <Text style={styles.location}>{job.location}</Text>
-                </View>
-
-                <View style={styles.descriptionBox}>
-                  <Text style={styles.descriptionLabel}>ISSUE DETAILS</Text>
-                  <Text style={styles.description}>{job.description}</Text>
-                </View>
-
-                <View style={styles.jobFooter}>
-                  <View style={styles.demoTag}>
-                    <View style={styles.demoDot} />
-                    <Text style={styles.demoText}>DEMO LISTING</Text>
+                  <View style={styles.locationRow}>
+                    <Ionicons name="time-outline" size={15} color="#8995A6" />
+                    <Text style={styles.location}>
+                      {formatTimestamp(job.createdAt)}
+                    </Text>
                   </View>
-                  <Ionicons
-                    name="ellipsis-horizontal"
-                    size={19}
-                    color="#A0ABBA"
-                  />
+
+                  <View style={styles.descriptionBox}>
+                    <Text style={styles.descriptionLabel}>ISSUE DETAILS</Text>
+                    <Text style={styles.description}>{job.description}</Text>
+                  </View>
+
+                  <TouchableOpacity
+                    style={[styles.startButton, isBusy && styles.disabledButton]}
+                    onPress={() => void handleStartJob(job)}
+                    disabled={isBusy}
+                  >
+                    {isBusy ? (
+                      <ActivityIndicator color="#FFFFFF" size="small" />
+                    ) : (
+                      <>
+                        <Ionicons
+                          name="play-outline"
+                          size={16}
+                          color="#FFFFFF"
+                        />
+                        <Text style={styles.startButtonText}>Start Work</Text>
+                      </>
+                    )}
+                  </TouchableOpacity>
                 </View>
-              </View>
-            ))}
+              );
+            })}
           </View>
         ) : (
           <View style={styles.emptyCard}>
-            <Ionicons
-              name="briefcase-outline"
-              size={35}
-              color="#8995A6"
-            />
-            <Text style={styles.emptyTitle}>No requests found</Text>
+            <Ionicons name="briefcase-outline" size={35} color="#8995A6" />
+            <Text style={styles.emptyTitle}>No new assignments</Text>
             <Text style={styles.emptySubtitle}>
-              Try selecting a different priority.
+              Assigned jobs waiting to start will appear here.
             </Text>
           </View>
         )}
-
-        <View style={styles.noticeCard}>
-          <Ionicons
-            name="shield-checkmark-outline"
-            size={21}
-            color="#2878E5"
-          />
-          <Text style={styles.noticeText}>
-            Official job assignments and availability will be managed by
-            the university after backend integration.
-          </Text>
-        </View>
 
         <Text style={styles.footer}>REZARK CAMPUS</Text>
       </ScrollView>
@@ -424,6 +493,7 @@ const styles = StyleSheet.create({
     width: 47,
     height: 47,
     borderRadius: 14,
+    backgroundColor: '#EAF2FF',
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -472,7 +542,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    marginTop: 15,
+    marginTop: 10,
   },
   location: {
     color: '#738198',
@@ -497,59 +567,52 @@ const styles = StyleSheet.create({
     lineHeight: 18,
     marginTop: 5,
   },
-  jobFooter: {
+  startButton: {
+    marginTop: 14,
+    backgroundColor: '#2878E5',
+    borderRadius: 12,
+    paddingVertical: 12,
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
-    marginTop: 13,
-  },
-  demoTag: {
-    flexDirection: 'row',
-    alignItems: 'center',
+    justifyContent: 'center',
     gap: 6,
   },
-  demoDot: {
-    width: 6,
-    height: 6,
-    borderRadius: 3,
-    backgroundColor: '#D69B3B',
-  },
-  demoText: {
-    color: '#9AA5B4',
-    fontSize: 8,
+  startButtonText: {
+    color: '#FFFFFF',
+    fontSize: 12,
     fontWeight: '800',
-    letterSpacing: 0.8,
+  },
+  disabledButton: {
+    opacity: 0.6,
   },
   emptyCard: {
     alignItems: 'center',
     padding: 35,
     backgroundColor: '#FFFFFF',
     borderRadius: 16,
+    gap: 6,
   },
   emptyTitle: {
     color: '#26364F',
     fontWeight: '800',
-    marginTop: 12,
+    marginTop: 8,
   },
   emptySubtitle: {
     color: '#8995A6',
     fontSize: 11,
-    marginTop: 5,
+    textAlign: 'center',
   },
-  noticeCard: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: 10,
-    backgroundColor: '#EAF2FF',
-    padding: 14,
-    borderRadius: 13,
-    marginTop: 20,
+  retryButton: {
+    marginTop: 8,
+    backgroundColor: '#2878E5',
+    paddingHorizontal: 18,
+    paddingVertical: 10,
+    borderRadius: 10,
   },
-  noticeText: {
-    flex: 1,
-    color: '#526D91',
-    fontSize: 10,
-    lineHeight: 17,
+  retryText: {
+    color: '#FFFFFF',
+    fontSize: 12,
+    fontWeight: '700',
   },
   footer: {
     color: '#A3ADBA',
