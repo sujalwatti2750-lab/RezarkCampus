@@ -1,8 +1,10 @@
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Ionicons } from '@expo/vector-icons';
 import { useMemo, useState } from 'react';
 import {
     ScrollView,
+  StatusBar,
     Alert,
     StyleSheet,
     Text,
@@ -62,7 +64,9 @@ const students = [
 const filters = ['All', 'Active', 'Inactive'];
 
 export default function AdminStudents() {
-  const [selectedFilter, setSelectedFilter] = useState('All');
+  
+  const insets = useSafeAreaInsets();
+const [selectedFilter, setSelectedFilter] = useState('All');
   const [search, setSearch] = useState('');
 
   const filteredStudents = useMemo(() => {
@@ -91,9 +95,11 @@ export default function AdminStudents() {
   };
 
   return (
-    <ScrollView
+    <>
+      <StatusBar barStyle="dark-content" />
+      <ScrollView
       style={styles.container}
-      contentContainerStyle={styles.content}
+      contentContainerStyle={[styles.content, { paddingTop: Math.max(insets.top, 16) + 12, paddingBottom: Math.max(insets.bottom, 16) + 32 }]}
       showsVerticalScrollIndicator={false}
       keyboardShouldPersistTaps="handled"
     >
@@ -326,6 +332,7 @@ export default function AdminStudents() {
         University Service Management · Admin Panel
       </Text>
     </ScrollView>
+    </>
   );
 }
 

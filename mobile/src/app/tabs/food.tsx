@@ -36,6 +36,7 @@ import {
   updateFoodReview,
 } from '@/lib/food-reviews';
 import { supabase } from '@/lib/supabase';
+import { toFriendlyError } from '@/lib/ui-helpers';
 
 type MealFilter = MealType | 'all';
 
@@ -100,9 +101,7 @@ export default function FoodScreen() {
       setLoadError(null);
     } catch (error) {
       setLoadError(
-        error instanceof Error
-          ? error.message
-          : 'Unable to load reviews right now. Please try again.'
+        toFriendlyError(error, 'Unable to load reviews right now. Please try again.')
       );
     }
   }, [filter]);
@@ -130,9 +129,7 @@ export default function FoodScreen() {
       } catch (error) {
         if (mounted) {
           setLoadError(
-            error instanceof Error
-              ? error.message
-              : 'Unable to load reviews right now. Please try again.'
+            toFriendlyError(error, 'Unable to load reviews right now. Please try again.')
           );
         }
       } finally {
@@ -321,9 +318,7 @@ export default function FoodScreen() {
       );
     } catch (error) {
       setFormError(
-        error instanceof Error
-          ? error.message
-          : 'Could not save review. Please try again.'
+        toFriendlyError(error, 'Could not save review. Please try again.')
       );
     } finally {
       setSaving(false);

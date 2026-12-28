@@ -9,6 +9,7 @@ import {
     TouchableOpacity,
     View,
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 
 const notifications = [
   {
@@ -42,7 +43,7 @@ const notifications = [
 
 export default function NotificationsScreen() {
   return (
-    <View style={styles.container}>
+    <SafeAreaView style={styles.container} edges={['top']}>
       <StatusBar barStyle="dark-content" />
 
       <View style={styles.header}>
@@ -100,12 +101,12 @@ export default function NotificationsScreen() {
             color="#2878E5"
           />
           <Text style={styles.demoText}>
-            These are sample notifications. Real-time notifications will be
+            Campus announcements and request updates will appear here in real time as they are
             enabled after backend integration.
           </Text>
         </View>
       </ScrollView>
-    </View>
+    </SafeAreaView>
   );
 }
 

@@ -1,8 +1,10 @@
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Ionicons } from '@expo/vector-icons';
 import { useState } from 'react';
 import {
     ScrollView,
+  StatusBar,
     Alert,
     StyleSheet,
     Switch,
@@ -63,7 +65,9 @@ const initialServices = [
 ];
 
 export default function AdminServices() {
-  const [services, setServices] = useState(initialServices);
+  
+  const insets = useSafeAreaInsets();
+const [services, setServices] = useState(initialServices);
   const [selectedFilter, setSelectedFilter] = useState('All');
 
   const activeCount = services.filter((item) => item.active).length;
@@ -92,9 +96,11 @@ export default function AdminServices() {
   };
 
   return (
-    <ScrollView
+    <>
+      <StatusBar barStyle="dark-content" />
+      <ScrollView
       style={styles.container}
-      contentContainerStyle={styles.content}
+      contentContainerStyle={[styles.content, { paddingTop: Math.max(insets.top, 16) + 12, paddingBottom: Math.max(insets.bottom, 16) + 32 }]}
       showsVerticalScrollIndicator={false}
     >
       <View style={styles.header}>
@@ -290,6 +296,7 @@ export default function AdminServices() {
         University Service Management · Admin Panel
       </Text>
     </ScrollView>
+    </>
   );
 }
 

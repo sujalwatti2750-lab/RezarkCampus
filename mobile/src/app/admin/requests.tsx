@@ -1,3 +1,4 @@
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   assignProfessionalToRequest,
   formatLocation,
@@ -17,6 +18,7 @@ import {
   Modal,
   RefreshControl,
   ScrollView,
+  StatusBar,
   StyleSheet,
   Text,
   TextInput,
@@ -62,7 +64,9 @@ function getStatusColors(status: RawRequestStatus) {
 }
 
 export default function AdminRequests() {
-  const [requests, setRequests] = useState<OperationalRequest[]>([]);
+  
+  const insets = useSafeAreaInsets();
+const [requests, setRequests] = useState<OperationalRequest[]>([]);
   const [professionals, setProfessionals] = useState<EligibleProfessional[]>([]);
   const [selectedFilter, setSelectedFilter] = useState<FilterTab>('All');
   const [loading, setLoading] = useState(true);
@@ -232,9 +236,10 @@ export default function AdminRequests() {
 
   return (
     <>
+      <StatusBar barStyle="dark-content" />
       <ScrollView
         style={styles.container}
-        contentContainerStyle={styles.content}
+        contentContainerStyle={[styles.content, { paddingTop: Math.max(insets.top, 16) + 12, paddingBottom: Math.max(insets.bottom, 16) + 32 }]}
         showsVerticalScrollIndicator={false}
         refreshControl={
           <RefreshControl
@@ -275,10 +280,11 @@ export default function AdminRequests() {
           <Text style={styles.liveLabel}>LIVE DATA</Text>
         </View>
 
-        <ScrollView
+        <StatusBar barStyle="dark-content" />
+      <ScrollView
           horizontal
           showsHorizontalScrollIndicator={false}
-          contentContainerStyle={styles.filterRow}
+          contentContainerStyle={[styles.filterRow, { paddingTop: Math.max(insets.top, 16) + 12, paddingBottom: Math.max(insets.bottom, 16) + 32 }]}
         >
           {FILTERS.map((filter) => {
             const active = selectedFilter === filter;
@@ -463,7 +469,8 @@ export default function AdminRequests() {
               </TouchableOpacity>
             </View>
 
-            <ScrollView showsVerticalScrollIndicator={false}>
+            <StatusBar barStyle="dark-content" />
+      <ScrollView showsVerticalScrollIndicator={false}>
               {selectedRequest ? (
                 <>
                   <Text style={styles.modalDescription}>
