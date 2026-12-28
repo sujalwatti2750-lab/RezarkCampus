@@ -1198,6 +1198,23 @@ export type Database = {
         Args: { p_name: string; p_slug: string }
         Returns: string
       }
+      get_campus_shared_issues: {
+        Args: { p_campus_id?: string; p_limit?: number }
+        Returns: {
+          building: string
+          campus_id: string
+          created_at: string
+          priority: string
+          request_id: string
+          room: string
+          service_name: string
+          status: string
+          title: string
+          university_id: string
+          upvote_count: number
+          viewer_has_upvoted: boolean
+        }[]
+      }
       get_university_admin_overview: {
         Args: { p_university_id: string }
         Returns: {

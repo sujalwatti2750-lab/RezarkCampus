@@ -258,3 +258,108 @@ export async function lookupCampusAssetByQr(
     category: row.category ?? '',
   };
 }
+export type SharedCampusIssue = {
+  requestId: string;
+  universityId: string;
+  campusId: string | null;
+  serviceName: string;
+  title: string;
+  building: string;
+  room: string;
+  priority: 'Low' | 'Normal' | 'Urgent';
+  rawStatus: string;
+  createdAt: string;
+  upvoteCount: number;
+  viewerHasUpvoted: boolean;
+};
+
+type SharedIssueRpcRow = {
+  request_id: string;
+  university_id: string;
+  campus_id: string | null;
+  service_name: string;
+  title: string;
+  building: string;
+  room: string | null;
+  priority: string;
+  status: string;
+  created_at: string;
+  upvote_count: number | string;
+  viewer_has_upvoted: boolean | null;
+};
+
+export async function getSharedCampusIssues(
+  campusId?: string | null
+): Promise<SharedCampusIssue[]> {
+  const { data, error } = await supabase.rpc('get_campus_shared_issues', {
+    p_campus_id: campusId ?? null,
+    p_limit: 40,
+  });
+
+  if (error) {
+    throw new Error(`Unable to load shared campus issues: ${error.message}`);
+  }
+
+  return ((data ?? []) as SharedIssueRpcRow[]).map((row) => ({
+    requestId: row.request_id,
+    universityId: row.university_id,
+    campusId: row.campus_id,
+    serviceName: row.service_name,
+    title: row.title,
+    building: row.building,
+    room: row.room ?? '',
+    priority:
+      row.priority === 'urgent'
+        ? 'Urgent'
+        : row.priority === 'low'
+          ? 'Low'
+          : 'Normal',
+    rawStatus: row.status,
+    createdAt: row.created_at,
+    upvoteCount: Number(row.upvote_count ?? 0),
+    viewerHasUpvoted: Boolean(row.viewer_has_upvoted),
+  }));
+}
+
+export async function toggleRequestUpvote(params: {
+  requestId: string;
+  universityId: string;
+  currentlyUpvoted: boolean;
+}): Promise<boolean> {
+  const {
+    data: { user },
+    error: authError,
+  } = await supabase.auth.getUser();
+
+  if (authError || !user) {
+    throw new Error('Please sign in to upvote campus issues.');
+  }
+
+  if (params.currentlyUpvoted) {
+    const { error } = await supabase
+      .from('request_upvotes')
+      .delete()
+      .eq('request_id', params.requestId)
+      .eq('user_id', user.id);
+
+    if (error) {
+      throw new Error(`Could not remove upvote: ${error.message}`);
+    }
+    return false;
+  }
+
+  const { error } = await supabase.from('request_upvotes').insert({
+    university_id: params.universityId,
+    request_id: params.requestId,
+    user_id: user.id,
+  });
+
+  if (error) {
+    if (error.code === '23505') {
+      return true;
+    }
+    throw new Error(`Could not upvote issue: ${error.message}`);
+  }
+
+  return true;
+}

@@ -45,6 +45,7 @@ export default function StudentHomeScreen() {
 
   const openExplore = () => router.push('/tabs/explore');
   const openRequests = () => router.push('/tabs/requests');
+  const openSharedIssues = () => router.push('/tabs/shared-issues');
   const openProfile = () => router.push('/tabs/profile');
   const openNotifications = () => router.push('/notifications');
 
@@ -103,6 +104,8 @@ export default function StudentHomeScreen() {
         </View>
 
         <CampusAnnouncementsBanner />
+
+        <TouchableOpacity style={styles.sharedIssuesShortcut} activeOpacity={0.85} onPress={openSharedIssues}><Ionicons name="flame-outline" size={18} color="#2878E5" /><Text style={styles.sharedIssuesText}>Shared Campus Issues — Upvote duplicate hostel faults</Text><Ionicons name="chevron-forward" size={16} color="#2878E5" /></TouchableOpacity>
 
         {/* HERO */}
         <View style={styles.hero}>
@@ -378,6 +381,8 @@ export default function StudentHomeScreen() {
 }
 
 const styles = StyleSheet.create({
+  sharedIssuesShortcut: { flexDirection: 'row', alignItems: 'center', gap: 10, backgroundColor: '#EEF5FF', borderWidth: 1, borderColor: '#CFE1FC', borderRadius: 14, paddingHorizontal: 14, paddingVertical: 12, marginBottom: 14 },
+  sharedIssuesText: { flex: 1, fontSize: 12, fontWeight: '700', color: '#17253C' },
   safeArea: {
     flex: 1,
     backgroundColor: '#F5F7FB',
