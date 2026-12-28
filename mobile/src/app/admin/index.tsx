@@ -38,6 +38,12 @@ const quickActions = [
     icon: 'construct-outline' as const,
     route: '/admin/services',
   },
+  {
+    title: 'Broadcasts',
+    subtitle: 'Post outage & maintenance alerts',
+    icon: 'megaphone-outline' as const,
+    route: '/admin/announcements',
+  },
 ];
 
 export default function AdminDashboard() {

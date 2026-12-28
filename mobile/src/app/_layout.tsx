@@ -1,4 +1,9 @@
 import { ThemeProvider } from '@/context/ThemeContext';
+import {
+  CURRENT_DPDP_POLICY_VERSION,
+  hasCurrentUserConsent,
+  recordCurrentUserConsent,
+} from '@/lib/governance';
 import { supabase } from '@/lib/supabase';
 import type { Session } from '@supabase/supabase-js';
 import { Stack, useRouter, useSegments } from 'expo-router';
@@ -6,6 +11,7 @@ import { useEffect, useState } from 'react';
 import {
   ActivityIndicator,
   Pressable,
+  ScrollView,
   StyleSheet,
   Text,
   View,
@@ -44,6 +50,7 @@ type AccessResult =
       isOnRedemptionRoute: boolean;
       status: 'ready';
       dashboard: DashboardRoute | null;
+      consentGranted: boolean;
     };
 
 const ADMIN_REDEMPTION_ROUTE: DashboardRoute =
@@ -62,7 +69,6 @@ function mapMembershipRoleToRoute(role: MembershipRole): DashboardRoute | null {
     case 'student':
       return '/tabs';
     case 'teacher':
-      // Deferred from Day-1 MVP dashboards until role UX is defined.
       return null;
     default:
       return null;
@@ -115,8 +121,6 @@ function resolveDashboardRoute(
     return ADMIN_REDEMPTION_ROUTE;
   }
 
-  // Compatibility fallback for freshly signed-up students before university assignment;
-  // backend RLS still enforces active university_memberships on all tenant data.
   if (memberships.length === 0 && legacyProfileRole === 'student') {
     return '/tabs';
   }
@@ -137,18 +141,18 @@ export default function RootLayout() {
   const [sessionChecked, setSessionChecked] = useState(false);
   const [accessResult, setAccessResult] = useState<AccessResult | null>(null);
   const [reloadNonce, setReloadNonce] = useState(0);
+  const [consentSaving, setConsentSaving] = useState(false);
+  const [consentError, setConsentError] = useState<string | null>(null);
 
   const userId = session?.user.id ?? null;
   const activeAccess =
     userId && accessResult?.userId === userId ? accessResult : null;
 
-  // Pause routing while silently re-verifying membership right after leaving invite redemption.
   const isRecheckingRedemption =
     activeAccess?.status === 'ready' &&
     activeAccess.dashboard === ADMIN_REDEMPTION_ROUTE &&
     activeAccess.isOnRedemptionRoute !== isOnRedemptionRoute;
 
-  // Restore and subscribe to Supabase auth session.
   useEffect(() => {
     let mounted = true;
 
@@ -183,66 +187,81 @@ export default function RootLayout() {
     };
   }, []);
 
-  // Load verified platform role and university memberships for the active user.
   useEffect(() => {
     if (!sessionChecked || !userId) return;
 
     let cancelled = false;
 
     const loadAccess = async () => {
-      const [profileResult, membershipResult] = await Promise.all([
-        supabase
-          .from('profiles')
-          .select('role, platform_role')
-          .eq('id', userId)
-          .single(),
-        supabase
-          .from('university_memberships')
-          .select('role, status, is_default')
-          .eq('user_id', userId),
-      ]);
+      try {
+        const [profileResult, membershipResult, consentGranted] =
+          await Promise.all([
+            supabase
+              .from('profiles')
+              .select('role, platform_role')
+              .eq('id', userId)
+              .single(),
+            supabase
+              .from('university_memberships')
+              .select('role, status, is_default')
+              .eq('user_id', userId),
+            hasCurrentUserConsent(userId),
+          ]);
 
-      if (cancelled) return;
+        if (cancelled) return;
 
-      if (profileResult.error) {
-        console.error('PROFILE LOADING ERROR:', profileResult.error.message);
+        if (profileResult.error) {
+          console.error('PROFILE LOADING ERROR:', profileResult.error.message);
+          setAccessResult({
+            userId,
+            isOnRedemptionRoute,
+            status: 'error',
+            message: 'Could not verify your account profile. Please retry.',
+          });
+          return;
+        }
+
+        if (membershipResult.error) {
+          console.error(
+            'MEMBERSHIP LOADING ERROR:',
+            membershipResult.error.message
+          );
+          setAccessResult({
+            userId,
+            isOnRedemptionRoute,
+            status: 'error',
+            message:
+              'Could not verify your university access. Please check your connection and retry.',
+          });
+          return;
+        }
+
+        const memberships = (membershipResult.data ?? []) as MembershipRow[];
+        const dashboard = resolveDashboardRoute(
+          profileResult.data.platform_role ?? null,
+          profileResult.data.role ?? null,
+          memberships
+        );
+
         setAccessResult({
           userId,
           isOnRedemptionRoute,
-          status: 'error',
-          message: 'Could not verify your account profile. Please retry.',
+          status: 'ready',
+          dashboard,
+          consentGranted,
         });
-        return;
-      }
-
-      if (membershipResult.error) {
-        console.error(
-          'MEMBERSHIP LOADING ERROR:',
-          membershipResult.error.message
-        );
+      } catch (err) {
+        if (cancelled) return;
         setAccessResult({
           userId,
           isOnRedemptionRoute,
           status: 'error',
           message:
-            'Could not verify your university access. Please check your connection and retry.',
+            err instanceof Error
+              ? err.message
+              : 'Could not verify your campus access. Please retry.',
         });
-        return;
       }
-
-      const memberships = (membershipResult.data ?? []) as MembershipRow[];
-      const dashboard = resolveDashboardRoute(
-        profileResult.data.platform_role ?? null,
-        profileResult.data.role ?? null,
-        memberships
-      );
-
-      setAccessResult({
-        userId,
-        isOnRedemptionRoute,
-        status: 'ready',
-        dashboard,
-      });
     };
 
     void loadAccess();
@@ -252,7 +271,6 @@ export default function RootLayout() {
     };
   }, [sessionChecked, userId, reloadNonce, isOnRedemptionRoute]);
 
-  // Route users according to verified session and access state.
   useEffect(() => {
     if (!sessionChecked || isPasswordResetRoute) return;
 
@@ -265,7 +283,12 @@ export default function RootLayout() {
       return;
     }
 
-    if (!activeAccess || activeAccess.status !== 'ready' || isRecheckingRedemption) {
+    if (
+      !activeAccess ||
+      activeAccess.status !== 'ready' ||
+      isRecheckingRedemption ||
+      !activeAccess.consentGranted
+    ) {
       return;
     }
 
@@ -310,6 +333,37 @@ export default function RootLayout() {
     }
   };
 
+  const handleAcceptConsent = async () => {
+    setConsentSaving(true);
+    setConsentError(null);
+    try {
+      await recordCurrentUserConsent(true);
+      setAccessResult(null);
+      setReloadNonce((n) => n + 1);
+    } catch (error) {
+      setConsentError(
+        error instanceof Error
+          ? error.message
+          : 'Could not record consent. Please try again.'
+      );
+    } finally {
+      setConsentSaving(false);
+    }
+  };
+
+  const handleDeclineConsent = async () => {
+    setConsentSaving(true);
+    setConsentError(null);
+    try {
+      await recordCurrentUserConsent(false);
+    } catch {
+      // Proceed with sign-out even if decline record cannot be written.
+    } finally {
+      setConsentSaving(false);
+      await handleSignOut();
+    }
+  };
+
   if (!sessionChecked) {
     return null;
   }
@@ -327,6 +381,13 @@ export default function RootLayout() {
     !isPasswordResetRoute &&
     activeAccess?.status === 'ready' &&
     activeAccess.dashboard === null;
+
+  const showConsentGate =
+    Boolean(session) &&
+    !isPasswordResetRoute &&
+    activeAccess?.status === 'ready' &&
+    activeAccess.dashboard !== null &&
+    !activeAccess.consentGranted;
 
   return (
     <ThemeProvider>
@@ -367,6 +428,88 @@ export default function RootLayout() {
             </Pressable>
           </View>
         </View>
+      ) : showConsentGate ? (
+        <ScrollView
+          contentContainerStyle={styles.consentContainer}
+          showsVerticalScrollIndicator={false}
+        >
+          <View style={styles.consentCard}>
+            <Text style={styles.consentEyebrow}>
+              DATA PRIVACY NOTICE ({CURRENT_DPDP_POLICY_VERSION.toUpperCase()})
+            </Text>
+            <Text style={styles.consentTitle}>
+              Consent for Campus Service Operations
+            </Text>
+            <Text style={styles.consentLead}>
+              In line with India&apos;s Digital Personal Data Protection (DPDP)
+              Act, please review how Rezark Campus processes your personal data
+              for your university.
+            </Text>
+
+            <View style={styles.consentSection}>
+              <Text style={styles.consentSectionTitle}>What we collect</Text>
+              <Text style={styles.consentBullet}>
+                - Account identity (name, institutional email, university role).
+              </Text>
+              <Text style={styles.consentBullet}>
+                - Service request details (building, room, issue description,
+                status history).
+              </Text>
+              <Text style={styles.consentBullet}>
+                - Issue or resolution photos you explicitly attach.
+              </Text>
+            </View>
+
+            <View style={styles.consentSection}>
+              <Text style={styles.consentSectionTitle}>How it is used</Text>
+              <Text style={styles.consentBullet}>
+                - Routing and resolving hostel and campus maintenance requests
+                with authorised university operators and assigned technicians.
+              </Text>
+              <Text style={styles.consentBullet}>
+                - Sending status notifications and campus outage announcements.
+              </Text>
+              <Text style={styles.consentBullet}>
+                - Never sold to third parties or shared across unrelated
+                universities.
+              </Text>
+            </View>
+
+            {consentError ? (
+              <Text style={styles.consentErrorText}>{consentError}</Text>
+            ) : null}
+
+            <Pressable
+              style={[
+                styles.consentPrimaryButton,
+                consentSaving && styles.disabledButton,
+              ]}
+              onPress={() => void handleAcceptConsent()}
+              disabled={consentSaving}
+            >
+              {consentSaving ? (
+                <ActivityIndicator color="#FFFFFF" size="small" />
+              ) : (
+                <Text style={styles.primaryButtonText}>
+                  I Agree &amp; Continue
+                </Text>
+              )}
+            </Pressable>
+
+            <Pressable
+              style={[
+                styles.consentSecondaryButton,
+                consentSaving && styles.disabledButton,
+              ]}
+              onPress={() => void handleDeclineConsent()}
+              disabled={consentSaving}
+            >
+              <Text style={styles.secondaryButtonText}>
+                Decline &amp; Sign Out
+              </Text>
+            </Pressable>
+          </View>
+        </ScrollView>
       ) : (
         <Stack screenOptions={{ headerShown: false }}>
           <Stack.Screen name="index" />
@@ -434,5 +577,79 @@ const styles = StyleSheet.create({
     color: '#17253C',
     fontSize: 13,
     fontWeight: '700',
+  },
+  consentContainer: {
+    flexGrow: 1,
+    backgroundColor: '#F5F7FB',
+    justifyContent: 'center',
+    paddingHorizontal: 20,
+    paddingVertical: 40,
+  },
+  consentCard: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 20,
+    padding: 22,
+    borderWidth: 1,
+    borderColor: '#E5ECF5',
+  },
+  consentEyebrow: {
+    color: '#2878E5',
+    fontSize: 10,
+    fontWeight: '800',
+    letterSpacing: 1.2,
+    marginBottom: 8,
+  },
+  consentTitle: {
+    color: '#17253C',
+    fontSize: 22,
+    fontWeight: '800',
+    lineHeight: 28,
+  },
+  consentLead: {
+    color: '#64748B',
+    fontSize: 13,
+    lineHeight: 20,
+    marginTop: 10,
+  },
+  consentSection: {
+    backgroundColor: '#F7F9FC',
+    borderRadius: 12,
+    padding: 14,
+    marginTop: 16,
+    gap: 6,
+  },
+  consentSectionTitle: {
+    color: '#17253C',
+    fontSize: 12,
+    fontWeight: '800',
+    marginBottom: 2,
+  },
+  consentBullet: {
+    color: '#475569',
+    fontSize: 12,
+    lineHeight: 18,
+  },
+  consentErrorText: {
+    color: '#D34E4E',
+    fontSize: 12,
+    marginTop: 14,
+    fontWeight: '600',
+  },
+  consentPrimaryButton: {
+    backgroundColor: '#2878E5',
+    paddingVertical: 15,
+    borderRadius: 12,
+    alignItems: 'center',
+    marginTop: 20,
+  },
+  consentSecondaryButton: {
+    backgroundColor: '#EEF2F7',
+    paddingVertical: 14,
+    borderRadius: 12,
+    alignItems: 'center',
+    marginTop: 10,
+  },
+  disabledButton: {
+    opacity: 0.6,
   },
 });

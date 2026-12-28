@@ -1,5 +1,6 @@
 
 import { Ionicons } from '@expo/vector-icons';
+import CampusAnnouncementsBanner from '@/components/campus-announcements-banner';
 import { useRouter } from 'expo-router';
 import {
   Image,
@@ -100,6 +101,8 @@ export default function StudentHomeScreen() {
             </TouchableOpacity>
           </View>
         </View>
+
+        <CampusAnnouncementsBanner />
 
         {/* HERO */}
         <View style={styles.hero}>
