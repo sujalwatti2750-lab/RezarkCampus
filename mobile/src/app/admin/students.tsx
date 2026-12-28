@@ -151,7 +151,10 @@ export default function AdminStudents() {
   }, [universityId]);
 
   useEffect(() => {
-    loadPendingQueue();
+    const timer = setTimeout(() => {
+      void loadPendingQueue();
+    }, 0);
+    return () => clearTimeout(timer);
   }, [loadPendingQueue]);
 
   const handleRefresh = () => {

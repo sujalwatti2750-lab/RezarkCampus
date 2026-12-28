@@ -6,6 +6,20 @@ export type Json =
   | { [key: string]: Json | undefined }
   | Json[]
 
+export type ClaimStudentGrStatus =
+  | "verified"
+  | "pending_manual_review"
+  | "already_verified"
+  | "already_claimed"
+  | "ineligible"
+  | "invalid_input"
+
+export interface ClaimStudentGrResult {
+  status: ClaimStudentGrStatus
+  university_id?: string
+  message: string
+}
+
 export type Database = {
   // Allows to automatically instantiate createClient with right options
   // instead of createClient<Database, { PostgrestVersion: 'XX' }>(URL, KEY)
@@ -1017,6 +1031,202 @@ export type Database = {
           },
         ]
       }
+      professional_credentials: {
+        Row: {
+          created_at: string
+          credential_type: string
+          document_path: string | null
+          expiry_date: string | null
+          id: string
+          issuing_authority: string | null
+          professional_id: string
+          registration_number: string | null
+          rejection_reason: string | null
+          reviewed_at: string | null
+          reviewed_by: string | null
+          updated_at: string
+          verification_status: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          credential_type: string
+          document_path?: string | null
+          expiry_date?: string | null
+          id?: string
+          issuing_authority?: string | null
+          professional_id: string
+          registration_number?: string | null
+          rejection_reason?: string | null
+          reviewed_at?: string | null
+          reviewed_by?: string | null
+          updated_at?: string
+          verification_status?: string
+        }
+        Update: {
+          created_at?: string
+          credential_type?: string
+          document_path?: string | null
+          expiry_date?: string | null
+          id?: string
+          issuing_authority?: string | null
+          professional_id?: string
+          registration_number?: string | null
+          rejection_reason?: string | null
+          reviewed_at?: string | null
+          reviewed_by?: string | null
+          updated_at?: string
+          verification_status?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "professional_credentials_professional_id_fkey"
+            columns: ["professional_id"]
+            isOneToOne: false
+            referencedRelation: "professional_profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "professional_credentials_reviewed_by_fkey"
+            columns: ["reviewed_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      professional_profiles: {
+        Row: {
+          bio: string | null
+          category: string
+          created_at: string
+          experience_years: number
+          expires_at: string | null
+          id: string
+          profession: string
+          qualification_summary: string | null
+          service_location: string | null
+          updated_at: string
+          user_id: string
+          verification_status: string
+          verified_at: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          bio?: string | null
+          category?: string
+          created_at?: string
+          experience_years?: number
+          expires_at?: string | null
+          id?: string
+          profession: string
+          qualification_summary?: string | null
+          service_location?: string | null
+          updated_at?: string
+          user_id: string
+          verification_status?: string
+          verified_at?: string | null
+        }
+        Update: {
+          bio?: string | null
+          category?: string
+          created_at?: string
+          experience_years?: number
+          expires_at?: string | null
+          id?: string
+          profession?: string
+          qualification_summary?: string | null
+          service_location?: string | null
+          updated_at?: string
+          user_id?: string
+          verification_status?: string
+          verified_at?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "professional_profiles_user_id_fkey"
+            columns: ["user_id"]
+            isOneToOne: true
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      professional_verifications: {
+        Row: {
+          created_at: string
+          id: string
+          professional_id: string
+          rejection_reason: string | null
+          reviewed_at: string | null
+          reviewed_by: string | null
+          reviewer_notes: string | null
+          status: string
+          submission_method: string
+          university_id: string | null
+          updated_at: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          id?: string
+          professional_id: string
+          rejection_reason?: string | null
+          reviewed_at?: string | null
+          reviewed_by?: string | null
+          reviewer_notes?: string | null
+          status?: string
+          submission_method?: string
+          university_id?: string | null
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          created_at?: string
+          id?: string
+          professional_id?: string
+          rejection_reason?: string | null
+          reviewed_at?: string | null
+          reviewed_by?: string | null
+          reviewer_notes?: string | null
+          status?: string
+          submission_method?: string
+          university_id?: string | null
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "professional_verifications_professional_id_fkey"
+            columns: ["professional_id"]
+            isOneToOne: false
+            referencedRelation: "professional_profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "professional_verifications_reviewed_by_fkey"
+            columns: ["reviewed_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "professional_verifications_university_id_fkey"
+            columns: ["university_id"]
+            isOneToOne: false
+            referencedRelation: "universities"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "professional_verifications_user_id_fkey"
+            columns: ["user_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       profiles: {
         Row: {
           avatar_path: string | null
@@ -1626,6 +1836,140 @@ export type Database = {
           },
         ]
       }
+      student_registry: {
+        Row: {
+          admission_year: number | null
+          claimed_at: string | null
+          claimed_by: string | null
+          course: string | null
+          created_at: string
+          department: string | null
+          enrollment_status: string
+          gr_number: string
+          graduation_year: number | null
+          id: string
+          normalized_gr_number: string
+          registry_batch_id: string | null
+          student_name: string
+          university_id: string
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          admission_year?: number | null
+          claimed_at?: string | null
+          claimed_by?: string | null
+          course?: string | null
+          created_at?: string
+          department?: string | null
+          enrollment_status?: string
+          gr_number: string
+          graduation_year?: number | null
+          id?: string
+          registry_batch_id?: string | null
+          student_name: string
+          university_id: string
+          updated_at?: string
+        }
+        Update: {
+          admission_year?: number | null
+          claimed_at?: string | null
+          claimed_by?: string | null
+          course?: string | null
+          created_at?: string
+          department?: string | null
+          enrollment_status?: string
+          gr_number?: string
+          graduation_year?: number | null
+          id?: string
+          registry_batch_id?: string | null
+          student_name?: string
+          university_id?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "student_registry_claimed_by_fkey"
+            columns: ["claimed_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "student_registry_university_id_fkey"
+            columns: ["university_id"]
+            isOneToOne: false
+            referencedRelation: "universities"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      student_verifications: {
+        Row: {
+          created_at: string
+          gr_number: string
+          id: string
+          normalized_gr_number: string
+          rejection_reason: string | null
+          reviewed_at: string | null
+          reviewed_by: string | null
+          status: string
+          university_id: string
+          updated_at: string
+          user_id: string
+          verification_method: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          gr_number: string
+          id?: string
+          rejection_reason?: string | null
+          reviewed_at?: string | null
+          reviewed_by?: string | null
+          status?: string
+          university_id: string
+          updated_at?: string
+          user_id: string
+          verification_method?: string
+        }
+        Update: {
+          created_at?: string
+          gr_number?: string
+          id?: string
+          rejection_reason?: string | null
+          reviewed_at?: string | null
+          reviewed_by?: string | null
+          status?: string
+          university_id?: string
+          updated_at?: string
+          user_id?: string
+          verification_method?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "student_verifications_reviewed_by_fkey"
+            columns: ["reviewed_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "student_verifications_university_id_fkey"
+            columns: ["university_id"]
+            isOneToOne: false
+            referencedRelation: "universities"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "student_verifications_user_id_fkey"
+            columns: ["user_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       universities: {
         Row: {
           created_at: string
@@ -1778,6 +2122,13 @@ export type Database = {
           p_request_id: string
         }
         Returns: string
+      }
+      claim_student_gr: {
+        Args: {
+          p_gr_number: string
+          p_university_id: string
+        }
+        Returns: ClaimStudentGrResult
       }
       create_admin_invitation: {
         Args: {
