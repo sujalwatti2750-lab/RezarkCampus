@@ -1,25 +1,32 @@
-
+import ProfessionalVerificationForm from '@/components/ProfessionalVerificationForm';
 import { supabase } from '@/lib/supabase';
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
 import { useEffect, useState } from 'react';
 import {
-    ActivityIndicator,
-    Alert,
-    ScrollView,
-    StatusBar,
-    StyleSheet,
-    Text,
-    TouchableOpacity,
-    View,
+  ActivityIndicator,
+  Alert,
+  Modal,
+  Pressable,
+  ScrollView,
+  StatusBar,
+  StyleSheet,
+  Text,
+  TouchableOpacity,
+  View,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import {
+  SafeAreaView,
+  useSafeAreaInsets,
+} from 'react-native-safe-area-context';
 
 export default function ProfessionalProfileScreen() {
   const router = useRouter();
+  const insets = useSafeAreaInsets();
 
   const [email, setEmail] = useState('Loading account...');
   const [loggingOut, setLoggingOut] = useState(false);
+  const [showVerification, setShowVerification] = useState(false);
 
   useEffect(() => {
     let mounted = true;
@@ -94,10 +101,13 @@ export default function ProfessionalProfileScreen() {
 
       <ScrollView
         showsVerticalScrollIndicator={false}
-        contentContainerStyle={styles.container}
+        contentContainerStyle={[
+          styles.container,
+          { paddingBottom: Math.max(insets.bottom, 20) + 15 },
+        ]}
       >
         <View style={styles.header}>
-          <View>
+          <View style={styles.flexOne}>
             <Text style={styles.eyebrow}>REZARK CAMPUS</Text>
             <Text style={styles.heading}>My Profile</Text>
             <Text style={styles.subtitle}>
@@ -106,11 +116,7 @@ export default function ProfessionalProfileScreen() {
           </View>
 
           <View style={styles.headerIcon}>
-            <Ionicons
-              name="person-outline"
-              size={23}
-              color="#216BD0"
-            />
+            <Ionicons name="person-outline" size={23} color="#216BD0" />
           </View>
         </View>
 
@@ -131,12 +137,10 @@ export default function ProfessionalProfileScreen() {
           </View>
 
           <View style={styles.emailBox}>
-            <Ionicons
-              name="mail-outline"
-              size={18}
-              color="#216BD0"
-            />
-            <Text style={styles.emailText}>{email}</Text>
+            <Ionicons name="mail-outline" size={18} color="#216BD0" />
+            <Text style={styles.emailText} numberOfLines={1}>
+              {email}
+            </Text>
           </View>
         </View>
 
@@ -158,14 +162,30 @@ export default function ProfessionalProfileScreen() {
           </View>
         </View>
 
+        <Pressable
+          style={styles.verifyCard}
+          onPress={() => setShowVerification(true)}
+        >
+          <View style={styles.verifyIcon}>
+            <Ionicons
+              name="shield-checkmark-outline"
+              size={22}
+              color="#2878E5"
+            />
+          </View>
+          <View style={styles.flexOne}>
+            <Text style={styles.verifyTitle}>Professional Verification</Text>
+            <Text style={styles.verifySubtitle} numberOfLines={1}>
+              Manage profile, credentials & review status
+            </Text>
+          </View>
+          <Ionicons name="chevron-forward" size={18} color="#8995A6" />
+        </Pressable>
+
         <Text style={styles.sectionTitle}>Account information</Text>
 
         <View style={styles.menuCard}>
-          <InfoRow
-            icon="mail-outline"
-            label="Registered email"
-            value={email}
-          />
+          <InfoRow icon="mail-outline" label="Registered email" value={email} />
 
           <InfoRow
             icon="briefcase-outline"
@@ -187,15 +207,15 @@ export default function ProfessionalProfileScreen() {
           <ActionRow
             icon="person-circle-outline"
             label="Professional details"
-            description="View your registered skills and information"
-            onPress={() => showDemoAlert('Professional details')}
+            description="Manage your registered skills and information"
+            onPress={() => setShowVerification(true)}
           />
 
           <ActionRow
             icon="document-text-outline"
             label="Documents and verification"
             description="University-managed verification records"
-            onPress={() => showDemoAlert('Documents and verification')}
+            onPress={() => setShowVerification(true)}
           />
 
           <ActionRow
@@ -216,21 +236,14 @@ export default function ProfessionalProfileScreen() {
 
         <TouchableOpacity
           activeOpacity={0.8}
-          style={[
-            styles.logoutButton,
-            loggingOut && styles.logoutDisabled,
-          ]}
+          style={[styles.logoutButton, loggingOut && styles.logoutDisabled]}
           onPress={handleLogout}
           disabled={loggingOut}
         >
           {loggingOut ? (
             <ActivityIndicator color="#D94D4D" />
           ) : (
-            <Ionicons
-              name="log-out-outline"
-              size={19}
-              color="#D94D4D"
-            />
+            <Ionicons name="log-out-outline" size={19} color="#D94D4D" />
           )}
 
           <Text style={styles.logoutText}>
@@ -239,9 +252,43 @@ export default function ProfessionalProfileScreen() {
         </TouchableOpacity>
 
         <Text style={styles.footer}>REZARK CAMPUS</Text>
-        <Text style={styles.version}>Professional application · Version 1.0.0</Text>
-        <Text style={styles.demoNote}>Some account features are still in demo mode.</Text>
+        <Text style={styles.version}>
+          Professional application · Version 1.0.0
+        </Text>
+        <Text style={styles.demoNote}>
+          Some account features are still in demo mode.
+        </Text>
       </ScrollView>
+
+      <Modal
+        visible={showVerification}
+        animationType="slide"
+        presentationStyle="pageSheet"
+        onRequestClose={() => setShowVerification(false)}
+      >
+        <View
+          style={[
+            styles.modalContainer,
+            {
+              paddingTop: Math.max(insets.top, 12),
+              paddingBottom: Math.max(insets.bottom, 12),
+            },
+          ]}
+        >
+          <View style={styles.modalHeader}>
+            <Text style={styles.modalTitle}>Verification Details</Text>
+            <Pressable
+              style={styles.closeBtn}
+              onPress={() => setShowVerification(false)}
+              hitSlop={10}
+            >
+              <Ionicons name="close" size={22} color="#172B4D" />
+            </Pressable>
+          </View>
+
+          <ProfessionalVerificationForm universityId={null} />
+        </View>
+      </Modal>
     </SafeAreaView>
   );
 }
@@ -309,15 +356,18 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: '#F7F9FC',
   },
+  flexOne: {
+    flex: 1,
+  },
   container: {
     paddingHorizontal: 20,
     paddingTop: 15,
-    paddingBottom: 35,
   },
   header: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+    gap: 12,
     marginBottom: 22,
   },
   eyebrow: {
@@ -436,6 +486,35 @@ const styles = StyleSheet.create({
     lineHeight: 17,
     marginTop: 5,
   },
+  verifyCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    backgroundColor: '#FFFFFF',
+    borderRadius: 16,
+    padding: 14,
+    marginTop: 16,
+    borderWidth: 1,
+    borderColor: '#E5EDF9',
+  },
+  verifyIcon: {
+    width: 42,
+    height: 42,
+    borderRadius: 12,
+    backgroundColor: '#EAF2FF',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  verifyTitle: {
+    fontSize: 13,
+    fontWeight: '800',
+    color: '#172B4D',
+  },
+  verifySubtitle: {
+    fontSize: 11,
+    color: '#65748A',
+    marginTop: 2,
+  },
   sectionTitle: {
     color: '#17253C',
     fontSize: 15,
@@ -535,5 +614,32 @@ const styles = StyleSheet.create({
     fontSize: 9,
     textAlign: 'center',
     marginTop: 5,
+  },
+  modalContainer: {
+    flex: 1,
+    backgroundColor: '#F5F7FB',
+  },
+  modalHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+    backgroundColor: '#FFFFFF',
+    borderBottomWidth: 1,
+    borderBottomColor: '#E7EBF1',
+  },
+  modalTitle: {
+    fontSize: 16,
+    fontWeight: '800',
+    color: '#172B4D',
+  },
+  closeBtn: {
+    width: 36,
+    height: 36,
+    borderRadius: 10,
+    backgroundColor: '#F2F5F9',
+    alignItems: 'center',
+    justifyContent: 'center',
   },
 });
