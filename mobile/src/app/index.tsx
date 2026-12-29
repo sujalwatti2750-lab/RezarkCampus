@@ -1,7 +1,10 @@
-
+import { signInWithGoogle } from '@/lib/google-auth';
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
+import { useState } from 'react';
 import {
+  ActivityIndicator,
+  Alert,
   Image,
   ScrollView,
   StatusBar,
@@ -44,8 +47,28 @@ const benefits = [
 
 export default function LandingPage() {
   const router = useRouter();
+  const [googleLoading, setGoogleLoading] = useState(false);
 
   const openRoles = () => router.push('/role-selection');
+
+  const handleGoogleSignIn = async () => {
+    if (googleLoading) return;
+    setGoogleLoading(true);
+
+    try {
+      const res = await signInWithGoogle();
+      if (!res.cancelled) {
+        router.replace('/role-selection');
+      }
+    } catch (err) {
+      Alert.alert(
+        'Google Sign-In failed',
+        err instanceof Error ? err.message : 'Please try again.'
+      );
+    } finally {
+      setGoogleLoading(false);
+    }
+  };
 
   return (
     <SafeAreaView style={styles.safeArea} edges={['top']}>
@@ -122,6 +145,27 @@ export default function LandingPage() {
               <Text style={styles.secondaryButtonText}>Get started</Text>
             </TouchableOpacity>
           </View>
+
+          <TouchableOpacity
+            style={[
+              styles.googleButton,
+              googleLoading && styles.googleButtonDisabled,
+            ]}
+            onPress={() => void handleGoogleSignIn()}
+            disabled={googleLoading}
+            activeOpacity={0.85}
+          >
+            {googleLoading ? (
+              <ActivityIndicator size="small" color="#172554" />
+            ) : (
+              <>
+                <Ionicons name="logo-google" size={18} color="#DB4437" />
+                <Text style={styles.googleButtonText}>
+                  Continue with Google
+                </Text>
+              </>
+            )}
+          </TouchableOpacity>
         </View>
 
         {/* INTRO */}
@@ -482,6 +526,28 @@ const styles = StyleSheet.create({
     paddingVertical: 13,
   },
   secondaryButtonText: {
+    color: '#172554',
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  googleButton: {
+    minHeight: 48,
+    marginTop: 14,
+    borderWidth: 1,
+    borderColor: '#D9DFE8',
+    borderRadius: 30,
+    paddingHorizontal: 19,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 10,
+    backgroundColor: '#FFFFFF',
+    alignSelf: 'flex-start',
+  },
+  googleButtonDisabled: {
+    opacity: 0.65,
+  },
+  googleButtonText: {
     color: '#172554',
     fontSize: 12,
     fontWeight: '700',
