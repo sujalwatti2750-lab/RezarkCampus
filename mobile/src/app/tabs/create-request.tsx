@@ -40,6 +40,38 @@ type FieldErrors = {
   room?: string;
 };
 
+function isNetworkFailure(err: unknown): boolean {
+  if (isLikelyNetworkError(err)) {
+    return true;
+  }
+
+  const rawMessage =
+    typeof err === 'string'
+      ? err
+      : err && typeof err === 'object'
+        ? [
+            'message' in err ? String((err as { message?: unknown }).message ?? '') : '',
+            'details' in err ? String((err as { details?: unknown }).details ?? '') : '',
+            'error_description' in err
+              ? String((err as { error_description?: unknown }).error_description ?? '')
+              : '',
+          ].join(' ')
+        : '';
+
+  const normalized = rawMessage.toLowerCase();
+  return (
+    normalized.includes('network request failed') ||
+    normalized.includes('failed to fetch') ||
+    normalized.includes('fetch failed') ||
+    normalized.includes('networkerror') ||
+    normalized.includes('no internet') ||
+    normalized.includes('offline') ||
+    normalized.includes('timed out') ||
+    normalized.includes('econnrefused') ||
+    normalized.includes('could not resolve host')
+  );
+}
+
 function extractPhotoMeta(asset: ImagePicker.ImagePickerAsset) {
   const extension =
     asset.fileName?.split('.').pop()?.toLowerCase() ||
@@ -240,7 +272,7 @@ export default function CreateRequestScreen() {
         ]
       );
     } catch (error) {
-      if (isLikelyNetworkError(error)) {
+      if (isNetworkFailure(error)) {
         try {
           const queued = await enqueueOfflineRequest({
             clientRequestId,
@@ -277,8 +309,15 @@ export default function CreateRequestScreen() {
             ]
           );
           return;
-        } catch {
-          // Fall through to friendly error alert
+        } catch (queueError) {
+          Alert.alert(
+            'Offline save failed',
+            toFriendlyError(
+              queueError,
+              'Could not save this request locally while offline. Please try again.'
+            )
+          );
+          return;
         }
       }
 

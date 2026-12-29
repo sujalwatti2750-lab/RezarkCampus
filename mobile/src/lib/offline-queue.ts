@@ -197,3 +197,22 @@ export async function syncOfflineRequests(): Promise<SyncQueueSummary> {
     photoWarnings,
   };
 }
+export function isNetworkError(err: unknown): boolean {
+  const message =
+    typeof err === 'string'
+      ? err
+      : err && typeof err === 'object' && 'message' in err
+        ? String((err as { message?: unknown }).message ?? '')
+        : '';
+
+  const normalized = message.toLowerCase();
+  return (
+    normalized.includes('network request failed') ||
+    normalized.includes('failed to fetch') ||
+    normalized.includes('fetch failed') ||
+    normalized.includes('networkerror') ||
+    normalized.includes('no internet') ||
+    normalized.includes('timed out') ||
+    normalized.includes('econnrefused')
+  );
+}
