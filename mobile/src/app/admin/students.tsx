@@ -20,7 +20,6 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { supabase } from '@/lib/supabase';
 import {
   fetchPendingVerifications,
-  reviewStudentVerification,
   type PendingStudentVerification,
 } from '@/lib/student-verification';
 
@@ -80,7 +79,6 @@ export default function AdminStudents() {
   const [search, setSearch] = useState('');
 
   // Auth & pending GR verification state
-  const [currentUserId, setCurrentUserId] = useState<string | null>(null);
   const [universityId, setUniversityId] = useState<string | null>(null);
   const [pendingVerifications, setPendingVerifications] = useState<
     PendingStudentVerification[]
@@ -103,13 +101,10 @@ export default function AdminStudents() {
       } = await supabase.auth.getUser();
 
       if (!user) {
-        setCurrentUserId(null);
         setUniversityId(null);
         setPendingVerifications([]);
         return;
       }
-
-      setCurrentUserId(user.id);
 
       let activeUnivId = universityId;
       if (!activeUnivId) {
@@ -165,23 +160,32 @@ export default function AdminStudents() {
   const handleApproveVerification = async (
     item: PendingStudentVerification
   ) => {
-    if (reviewingId || !currentUserId) return;
+    if (reviewingId) return;
     setReviewingId(item.id);
 
     try {
-      await reviewStudentVerification({
-        verificationId: item.id,
-        userId: item.user_id,
-        universityId: item.university_id,
-        decision: 'verified',
-        reviewerId: currentUserId,
-      });
+      const { error } = await (supabase.rpc as unknown as (
+        fn: string,
+        args: Record<string, unknown>
+      ) => Promise<{ error: { message: string } | null }>)(
+        'review_student_verification',
+        {
+          p_verification_id: item.id,
+          p_decision: 'approved',
+          p_review_notes: null,
+        }
+      );
+
+      if (error) {
+        throw new Error(error.message);
+      }
+
       setPendingVerifications((prev) =>
         prev.filter((row) => row.id !== item.id)
       );
       Alert.alert(
         'Approved',
-        `${item.normalized_gr_number} has been verified and activated.`
+        `${item.normalized_gr_number} has been verified, membership activated, and audit event logged.`
       );
     } catch (err) {
       Alert.alert(
@@ -194,23 +198,35 @@ export default function AdminStudents() {
   };
 
   const handleConfirmReject = async () => {
-    if (!rejectTarget || reviewingId || !currentUserId) return;
+    if (!rejectTarget || reviewingId) return;
     setReviewingId(rejectTarget.id);
 
     try {
-      await reviewStudentVerification({
-        verificationId: rejectTarget.id,
-        userId: rejectTarget.user_id,
-        universityId: rejectTarget.university_id,
-        decision: 'rejected',
-        reviewerId: currentUserId,
-        rejectionReason: rejectReason,
-      });
+      const { error } = await (supabase.rpc as unknown as (
+        fn: string,
+        args: Record<string, unknown>
+      ) => Promise<{ error: { message: string } | null }>)(
+        'review_student_verification',
+        {
+          p_verification_id: rejectTarget.id,
+          p_decision: 'rejected',
+          p_review_notes: rejectReason.trim() || null,
+        }
+      );
+
+      if (error) {
+        throw new Error(error.message);
+      }
+
       setPendingVerifications((prev) =>
         prev.filter((row) => row.id !== rejectTarget.id)
       );
       setRejectTarget(null);
       setRejectReason('');
+      Alert.alert(
+        'Rejected',
+        'Verification request rejected and logged to audit events.'
+      );
     } catch (err) {
       Alert.alert(
         'Rejection failed',
